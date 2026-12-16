@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T12:00:00+07:00",
+  "title": "Design System: Work Runtime Control Plane",
+  "extensions": {
+    "colorMeta": {
+      "amber": { "role": "primary", "displayName": "Gate Amber", "canonical": "#f5b800", "tonalRamp": ["#2a2410", "#5c4a0a", "#8f6f00", "#c29200", "#f5b800", "#ffc933", "#ffdc73", "#fff0c2"] },
+      "board": { "role": "neutral", "displayName": "Board Graphite", "canonical": "#16191d", "tonalRamp": ["#0e1013", "#16191d", "#1e2227", "#2a2f35", "#3a4148", "#8a949d", "#aab3bb", "#e9ecef"] },
+      "ink": { "role": "neutral", "displayName": "Departure White", "canonical": "#e9ecef", "tonalRamp": ["#16191d", "#2a2f35", "#4a525a", "#8a949d", "#aab3bb", "#c7ced4", "#e9ecef", "#ffffff"] }
+    },
+    "typographyMeta": {
+      "body": { "displayName": "Body", "purpose": "All interface text." },
+      "figure": { "displayName": "Figure", "purpose": "Ids, wait clocks, counts, timestamps, code." },
+      "label": { "displayName": "Label", "purpose": "Table heads and pass cell labels only." }
+    },
+    "shadows": [
+      { "name": "toast", "value": "0 6px 24px rgba(0,0,0,0.4)", "purpose": "The only elevated element: the transient toast." }
+    ],
+    "motion": [
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Row rerank (260ms) and hover transitions (150ms). Reduced motion removes both." }
+    ],
+    "breakpoints": [
+      { "name": "pass-side-by-side", "value": "1100px" },
+      { "name": "holds-column-drops", "value": "1399px" },
+      { "name": "rows-stack", "value": "760px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Approve Button",
+      "kind": "button",
+      "refersTo": "button-approve",
+      "description": "Inline approval of a decision in review.",
+      "html": "<button class=\"ds-approve\">Approve</button>",
+      "css": ".ds-approve { background: #f5b800; color: #16191d; border: 1px solid #f5b800; border-radius: 4px; padding: 4px 10px; font: 600 13px 'Segoe UI', sans-serif; cursor: pointer; } .ds-approve:hover { background: #ffc933; } .ds-approve:focus-visible { outline: 2px solid #f5b800; outline-offset: 2px; }"
+    },
+    {
+      "name": "Review Chip",
+      "kind": "chip",
+      "refersTo": "chip-review",
+      "description": "Status word for a decision waiting on a human.",
+      "html": "<span class=\"ds-chip\">REVIEW</span>",
+      "css": ".ds-chip { display: inline-block; background: #f5b800; color: #16191d; font: 600 11px 'Cascadia Mono', Consolas, monospace; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 3px; }"
+    },
+    {
+      "name": "Changed Row",
+      "kind": "custom",
+      "refersTo": "row-changed",
+      "description": "A ranking row an agent changed since the operator last looked.",
+      "html": "<div class=\"ds-row\"><b>2d 04h</b><span>Event log retention policy</span><span class=\"ds-chg\">CHANGED</span></div>",
+      "css": ".ds-row { display: flex; gap: 16px; align-items: center; padding: 12px; background: #2a2410; color: #e9ecef; font: 15px 'Segoe UI', sans-serif; } .ds-row b { font: 600 13px 'Cascadia Mono', Consolas, monospace; } .ds-chg { color: #f5b800; box-shadow: inset 0 0 0 1px #f5b800; font: 600 11px 'Cascadia Mono', Consolas, monospace; padding: 2px 8px; border-radius: 3px; }"
+    },
+    {
+      "name": "Segmented Filter",
+      "kind": "nav",
+      "refersTo": "button-solid",
+      "description": "Filters a table by status, with counts.",
+      "html": "<div class=\"ds-seg\"><button aria-pressed=\"true\">All open 6</button><button aria-pressed=\"false\">Blocked 2</button></div>",
+      "css": ".ds-seg { display: inline-flex; border: 1px solid #2a2f35; border-radius: 4px; overflow: hidden; } .ds-seg button { background: transparent; color: #aab3bb; border: 0; padding: 6px 14px; font: 14px 'Segoe UI', sans-serif; } .ds-seg button + button { border-left: 1px solid #2a2f35; } .ds-seg button[aria-pressed='true'] { background: #e9ecef; color: #16191d; font-weight: 600; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Departure Board",
+    "overview": "An operator glances at one ranked table and knows what waits on them and for how long. Graphite panels, off-white ink and tabular monospaced figures carry the structure; the only colour that asks for attention is amber, spent on needs-you and changed.",
+    "keyCharacteristics": ["One ranking table instead of stacked lists; wait clocks lead every row.", "Status is always a word in a chip; colour reinforces, never carries alone.", "Dense but ruled: 1px hairlines, no shadows, no cards.", "Monospace for ids, clocks and counts only."],
+    "rules": [
+      { "name": "The One Alert Rule", "body": "Amber appears only for needs-you and changed.", "section": "colors" },
+      { "name": "The Words Rule", "body": "Every status is spelled out; colour is secondary.", "section": "colors" },
+      { "name": "The Figures Rule", "body": "Monospace is for data, never for decoration.", "section": "typography" }
+    ],
+    "dos": ["Do rank by who needs the operator first, then by how long they have waited.", "Do keep changed rows lit until acknowledged; clear them when the item is opened.", "Do spell status in words."],
+    "donts": ["Don't use amber for anything that is not needs-you or changed.", "Don't add cards, shadows, gradients or decorative texture.", "Don't open a modal for creating a task; it lives in the pass."]
+  }
+}
