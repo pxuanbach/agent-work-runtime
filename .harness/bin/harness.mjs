@@ -8,6 +8,7 @@ import { metrics } from '../lib/metrics.mjs';
 import { EXIT, HarnessError, createTask, planTask, claim, proposeDecision, complete, appendSection, readBody } from '../lib/lifecycle.mjs';
 import { rootDir } from '../lib/paths.mjs';
 import { buildGoal } from '../lib/goal.mjs';
+import { consult, consultStatus, attachedOf } from '../lib/consult.mjs';
 import { dailyEvidenceCheck } from '../lib/sections.mjs';
 import fs from 'node:fs';
 
@@ -17,22 +18,26 @@ Usage: node .harness/bin/harness.mjs <command> [options] [--json]
 
 Session commands
   boot [--session S]                         Compact work-state summary (start every session here)
+  consult --session S [--task T-ID] (--decisions D-1,D-2 | --none --reason R)
+                                             Declare which approved decisions you apply (required before new-task, plan, claim;
+                                             re-run if told a decision changed). Prints the full text of the chosen decisions.
   show <ID>                                  Print one task or decision in full
   list [--type task|decision] [--status S] [--cadence one-time|daily]
                                              Metadata-only listing
   goal <T-ID>                                Print the copy-ready /goal handoff (one-time, planned) or status
 
 Task lifecycle
-  new-task --title T --summary S [--cadence one-time|daily] [--tags a,b] [--links ID,..] [--depends-on ID,..] [--body B | --body-file F]
-                                             Create a task with ## Context, ## Task, ## Expected Output
-  plan <T-ID> (--plan T | --plan-file F) [--session S]
-                                             Write or update ## Plan on a one-time task (unlocks /goal)
-  claim <T-ID> --session S                   todo -> in_progress (alias: start)
-  propose-decision --task <T-ID> --title T --summary S [--body B | --body-file F] [--session S]
-                                             Create a review decision; task -> blocked
+  new-task --title T --summary S [--cadence one-time|daily] [--tags a,b] [--links ID,..] [--depends-on ID,..] [--body B | --body-file F] --session S
+                                             Create a task with ## Context, ## Task, ## Expected Output; needs a consult declaration
+  plan <T-ID> (--plan T | --plan-file F) --session S
+                                             Write or update ## Plan on a one-time task (unlocks /goal); needs a consult declaration
+  claim <T-ID> --session S                   todo -> in_progress (alias: start); needs a consult declaration
+  propose-decision --task <T-ID> --title T --summary S [--body B | --body-file F] [--tags a,b] [--session S]
+                                             Create a review decision; task -> blocked until a human approves it
   append <T-ID> (--evidence T | --evidence-file F | --unplanned T | --unplanned-file F) [--session S]
                                              Record ## Unplanned Work / ## Evidence (or runs/YYYY-MM-DD.md for daily)
-  complete <T-ID> [--session S]              Complete a task (one-time -> done; daily -> todo + last_run_at)
+  complete <T-ID> --session S                Complete a task (one-time -> done; daily -> todo + last_run_at); writes ## Decisions Applied.
+                                             --session is required when approved decisions exist
 
 Maintenance
   validate                                   Check OKF schema, section ordering, and cross-links
@@ -47,6 +52,8 @@ Session name may also come from the HARNESS_SESSION environment variable.
 
 Exit codes: 0 ok, 1 validation failed, 2 usage error, 3 gate violation, 4 not found/conflict`;
 
+const BOOL_FLAGS = new Set(['json', 'approved', 'human-confirmed', 'none']);
+
 function parseArgs(argv) {
   const pos = [], opts = {};
   for (let i = 0; i < argv.length; i++) {
@@ -56,7 +63,7 @@ function parseArgs(argv) {
       if (eq > -1) { opts[a.slice(2, eq)] = a.slice(eq + 1); continue; }
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (key === 'json' || next === undefined || next.startsWith('--')) opts[key] = true;
+      if (BOOL_FLAGS.has(key) || next === undefined || next.startsWith('--')) opts[key] = true;
       else { opts[key] = next; i++; }
     } else pos.push(a);
   }
@@ -106,21 +113,26 @@ function boot(opts) {
   const blocked = state.tasks.filter((t) => t.status === 'blocked');
   const session = opts.session || process.env.HARNESS_SESSION || '';
   const mine = inProgress.filter((t) => session && t.session_id === session);
+  const withAttached = (t) => { const a = attachedOf(t, state).map((d) => d.id); return a.length ? { ...short(t), attached_decisions: a } : short(t); };
+  const decisionChecks = mine.map((t) => ({ id: t.id, ...consultStatus(state, { session, task: t }, root) })).filter((c) => c.status !== 'ok');
   let next;
   if (mine.length) next = { action: 'resume', id: mine[0].id };
   else if (ready.length) next = { action: 'claim', id: ready[0].id, cadence: 'one-time' };
   else if (dueDaily.length) next = { action: 'claim', id: dueDaily[0].id, cadence: 'daily' };
   else next = { action: 'end_session', id: null };
+  next.consult_required = approved.length > 0 && next.action !== 'end_session';
   return {
     session: session || null,
     today,
     valid: v.ok,
     validation_errors: v.errors.length,
     approved_decisions: approved.map((d) => ({ id: d.id, title: d.title, summary: d.summary, links: d.links || [] })),
-    in_progress: inProgress.map(short),
-    due_daily_tasks: dueDaily.map(short),
+    consult: { required: approved.length > 0, how: `node .harness/bin/harness.mjs consult --session ${session || '<session>'} [--task <T-ID>] --decisions <D-ids> | --none --reason "<why>"` },
+    decision_warnings: decisionChecks,
+    in_progress: inProgress.map(withAttached),
+    due_daily_tasks: dueDaily.map(withAttached),
     completed_today_daily: completedTodayDaily,
-    ready_tasks: ready.map(short),
+    ready_tasks: ready.map(withAttached),
     blocked_tasks: blocked.map((t) => ({ ...short(t), waiting_on: pendingOf(t) })),
     awaiting_human_review: state.decisions.filter((d) => d.status === 'review').map((d) => d.id),
     counts: { tasks: state.tasks.length, decisions: state.decisions.length, done: state.tasks.filter((t) => t.status === 'done').length, deprecated: state.decisions.filter((d) => d.status === 'deprecated').length },
@@ -129,11 +141,13 @@ function boot(opts) {
 }
 
 function printBoot(b) {
-  const line = (it) => `  ${it.id}  ${it.title}${it.cadence === 'daily' ? '  [daily]' : ''}${it.session_id ? `  [session ${it.session_id}]` : ''}\n      ${it.summary}${it.last_run_at ? `\n      last_run_at: ${it.last_run_at}` : ''}${it.depends_on?.length ? `\n      depends_on: ${it.depends_on.join(', ')}` : ''}`;
+  const line = (it) => `  ${it.id}  ${it.title}${it.cadence === 'daily' ? '  [daily]' : ''}${it.session_id ? `  [session ${it.session_id}]` : ''}\n      ${it.summary}${it.last_run_at ? `\n      last_run_at: ${it.last_run_at}` : ''}${it.depends_on?.length ? `\n      depends_on: ${it.depends_on.join(', ')}` : ''}${it.attached_decisions?.length ? `\n      attached decisions (declare these): ${it.attached_decisions.join(', ')}` : ''}`;
   const out = [];
   out.push(`Workspace state${b.session ? ` (session ${b.session})` : ''} — validate: ${b.valid ? 'OK' : `FAILED (${b.validation_errors} errors, run validate)`}`);
   out.push('', `Approved decisions (${b.approved_decisions.length}) — follow only these:`);
   for (const d of b.approved_decisions) out.push(`  ${d.id}  ${d.title}\n      ${d.summary}`);
+  if (b.consult.required) out.push('', `Before create/plan/claim, declare the decisions you apply: ${b.consult.how}`);
+  for (const w of b.decision_warnings) out.push(`  warning: ${w.id}: ${w.reasons.join('; ')}\n      Fix: ${w.fix}`);
   out.push('', `In progress (${b.in_progress.length}):`); for (const t of b.in_progress) out.push(line(t));
   out.push('', `Due daily today (${b.due_daily_tasks.length}):`); for (const t of b.due_daily_tasks) out.push(line(t));
   if (b.completed_today_daily.length) {
@@ -145,8 +159,9 @@ function printBoot(b) {
   out.push('', `Awaiting human review: ${b.awaiting_human_review.join(', ') || 'none'} (do not act on these)`);
   out.push(`Totals: ${b.counts.tasks} tasks (${b.counts.done} done), ${b.counts.decisions} decisions`);
   const n = b.next;
+  const c = n.consult_required ? ' (declare decisions with consult first)' : '';
   out.push('', n.action === 'resume' ? `Next: resume ${n.id} — run: show ${n.id}`
-    : n.action === 'claim' ? `Next: claim ${n.id} — run: claim ${n.id} --session <name>`
+    : n.action === 'claim' ? `Next: claim ${n.id}${c} — run: claim ${n.id} --session <name>`
     : 'Next: no available work — end the session.');
   return out.join('\n');
 }
@@ -158,6 +173,7 @@ async function main() {
   const session = typeof opts.session === 'string' ? opts.session : (process.env.HARNESS_SESSION || '');
   const emit = (data, text) => { process.stdout.write((json ? JSON.stringify(data, null, 2) : text) + '\n'); };
   const root = rootDir();
+  const warned = (text, r) => (r && r.warnings && r.warnings.length ? `${text}\n${r.warnings.join('\n')}` : text);
 
   switch (cmd) {
     case undefined: case 'help': case '--help':
@@ -166,6 +182,22 @@ async function main() {
     case 'boot': {
       const b = boot(opts);
       emit(b, printBoot(b)); return EXIT.OK;
+    }
+
+    case 'consult': {
+      const r = consult({
+        session,
+        task: typeof opts.task === 'string' ? opts.task : '',
+        decisions: typeof opts.decisions === 'string' ? opts.decisions : '',
+        none: opts.none !== undefined,
+        reason: typeof opts.reason === 'string' ? opts.reason : '',
+      }, root);
+      const head = r.none
+        ? `Recorded: session ${r.session}${r.task ? ` (${r.task})` : ''} applies no approved decision. Reason: ${r.reason}`
+        : `Recorded: session ${r.session}${r.task ? ` (${r.task})` : ''} applies ${r.declared.map((d) => d.id).join(', ')}. Follow them: the declaration does not replace following.`;
+      const body = r.declared.map((d) => `\n----- ${d.id} -----\n${d.content.trimEnd()}`).join('\n');
+      const rest = r.not_chosen.length ? `\nApproved but not declared: ${r.not_chosen.map((d) => `${d.id} ${d.title}`).join('; ')}` : '';
+      emit(r, `${head}${body}${rest}`); return EXIT.OK;
     }
 
     case 'list': {
@@ -229,12 +261,21 @@ async function main() {
       const id = pos[1];
       if (!id) throw new HarnessError(EXIT.USAGE, `usage: ${cmd} <T-ID> --session <name>`);
       const r = claim(id, { session }, root);
-      emit(r, r.resumed ? `${id} already in_progress under your session; resuming.` : `${id} -> in_progress (session ${session})`);
+      emit(r, warned(r.resumed ? `${id} already in_progress under your session; resuming.` : `${id} -> in_progress (session ${session})`, r));
       return EXIT.OK;
     }
 
     case 'propose-decision': {
-      const r = proposeDecision({ task: opts.task, title: opts.title, summary: opts.summary, body: textFromOpt(opts, 'body', { required: false }), tags: opts.tags, session }, root);
+      const r = proposeDecision({
+        task: opts.task,
+        title: opts.title,
+        summary: opts.summary,
+        body: textFromOpt(opts, 'body', { required: false }),
+        tags: opts.tags,
+        session,
+        approved: opts.approved !== undefined,
+        humanConfirmed: opts['human-confirmed'] !== undefined,
+      }, root);
       emit(r, `Created ${r.decision} (review). ${r.task} -> blocked. Pick another task or end the session.`);
       return EXIT.OK;
     }
@@ -255,7 +296,7 @@ async function main() {
       const kind = pick[0];
       const text = textFromOpt(opts, kind);
       const r = appendSection(id, { kind, text }, { session }, root);
-      emit(r, `${id}: appended ## ${r.appended} (${r.file})`); return EXIT.OK;
+      emit(r, warned(`${id}: appended ## ${r.appended} (${r.file})`, r)); return EXIT.OK;
     }
 
     case 'approve': case 'deprecate':

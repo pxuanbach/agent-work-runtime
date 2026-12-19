@@ -57,9 +57,10 @@ After the base sections, append-only sections must appear in this exact order:
 
 1. `## Plan` (`one-time` tasks only, written via `plan <T-ID> --plan-file <file>`): ordered execution steps. Forbidden on `daily` tasks. Required before `/goal` unlocks and before `complete` on `one-time` tasks.
 2. `## Unplanned Work` (optional, via `append --unplanned-file`): findings or scope changes discovered during execution.
-3. `## Evidence` (required before `complete` on `one-time` tasks; must be the last section): commands run, observed output, changed files, or relative images (`![alt](assets/shot.png)` inside `tasks/<T-ID>/`).
+3. `## Decisions Applied` (written by `complete` from the session's `consult` declaration: the decisions applied, or `None` with the reason; present only when approved decisions existed or a declaration was made; agents never write it). On `daily` tasks it goes into `runs/YYYY-MM-DD.md` instead.
+4. `## Evidence` (required before `complete` on `one-time` tasks; must be the last section): commands run, observed output, changed files, or relative images (`![alt](assets/shot.png)` inside `tasks/<T-ID>/`).
 
-Once `claim` runs, `spec_sha256` locks everything before `## Unplanned Work` / `## Evidence` (including `## Plan`).
+Once `claim` runs, `spec_sha256` locks everything before `## Unplanned Work` / `## Decisions Applied` / `## Evidence` (including `## Plan`, which starts with the harness-written `Decisions applied:` header).
 
 For `daily` tasks, `append <T-ID> --evidence-file <file>` writes dated proof to `tasks/<T-ID>/runs/YYYY-MM-DD.md` (alternatively, `complete` accepts a dated `YYYY-MM-DD` entry in `## Evidence`).
 

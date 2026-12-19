@@ -57,11 +57,30 @@ function workspace() {
   return root;
 }
 
-function cli(root, ...args) {
+// Raw CLI call: no help from the harness tests. Gate tests use this.
+function cliRaw(root, ...args) {
   const r = spawnSync(process.execPath, [CLI, ...args, '--json'], { env: { ...process.env, HARNESS_ROOT: root, HARNESS_SESSION: '' }, encoding: 'utf8' });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch { /* not json */ }
   return { code: r.status, json, stdout: r.stdout, stderr: r.stderr };
+}
+
+// Commands the consult gate guards. `cli()` declares every approved decision first (as a diligent agent would),
+// so the older lifecycle tests keep exercising their own behavior. Use `cliRaw` to test the gate itself.
+const GATED = new Set(['new-task', 'plan', 'claim', 'start', 'complete']);
+function cli(root, ...args) {
+  const cmd = args[0];
+  if (GATED.has(cmd)) {
+    const i = args.indexOf('--session');
+    let session = i >= 0 ? args[i + 1] : '';
+    if (!session && (cmd === 'new-task' || cmd === 'plan')) { session = 'auto-session'; args = [...args, '--session', session]; }
+    const approved = (cliRaw(root, 'boot').json?.approved_decisions || []).map((d) => d.id);
+    if (session && approved.length) {
+      const task = cmd === 'new-task' ? [] : ['--task', args[1]];
+      cliRaw(root, 'consult', '--session', session, ...task, '--decisions', approved.join(','));
+    }
+  }
+  return cliRaw(root, ...args);
 }
 
 function hashDir(dir) {
@@ -321,11 +340,12 @@ test('new-task depending on a review decision starts blocked and cannot be claim
   assert.equal(cli(root, 'claim', id, '--session', 's').code, 3);
   assert.equal(cli(root, 'validate').code, 0);
   const events = fs.readFileSync(path.join(root, '.harness', 'events', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.deepEqual(events.filter((e) => e.id === id).map((e) => e.type), ['task.created', 'task.blocked']);
+  assert.deepEqual(events.filter((e) => e.id === id && e.type !== 'decisions.consulted').map((e) => e.type), ['task.created', 'task.blocked']);
   // reindex must not invent or duplicate events for it
   assert.equal(cli(root, 'reindex').json.eventsAdded, 0);
   // plain-text output names the blocker
-  const plain = spawnSync(process.execPath, [CLI, 'new-task', '--title', 'Plain', '--summary', 'x', '--depends-on', 'D-0002'], { env: { ...process.env, HARNESS_ROOT: root }, encoding: 'utf8' });
+  assert.equal(cliRaw(root, 'consult', '--session', 'plain', '--decisions', 'D-0001').code, 0);
+  const plain = spawnSync(process.execPath, [CLI, 'new-task', '--title', 'Plain', '--summary', 'x', '--depends-on', 'D-0002', '--session', 'plain'], { env: { ...process.env, HARNESS_ROOT: root }, encoding: 'utf8' });
   assert.match(plain.stdout, /blocked: waiting on D-0002/);
 });
 
@@ -396,11 +416,14 @@ test('buildGoal gates /goal behind ## Plan and composes a copy-ready prompt once
   assert.equal(ready.awaiting_plan, false);
   assert.equal(ready.blocked, false);
   assert.match(ready.prompt, /^\/goal Complete harness task T-0004: ready a\n/);
-  assert.match(ready.prompt, /claim T-0004 --session <your-session-name>/);
-  assert.match(ready.prompt, /Claim this task even if `boot` suggests another/);
-  assert.match(ready.prompt, /Never approve or deprecate/);
-  assert.match(ready.prompt, /## Plan/);
-  assert.match(ready.prompt, /- \[ \] Do it/);
+  assert.match(ready.prompt, /Summary: Summary of T-0004/);
+  assert.match(ready.prompt, /boot --session <session> --json/);
+  assert.match(ready.prompt, /claim T-0004 --session <session>/);
+  assert.match(ready.prompt, /show T-0004/);
+  assert.match(ready.prompt, /awr-work/);
+  assert.doesNotMatch(ready.prompt, /Harness rules:/);
+  assert.doesNotMatch(ready.prompt, /- \[ \] Do it/);
+  assert.doesNotMatch(ready.prompt, /1\. Implement step\./);
   assert.equal((ready.prompt.match(/# ready a/g) || []).length, 0, 'title heading must not repeat in the body');
   const blocked = buildGoal(state.byId.get('T-0006'), state);
   assert.equal(blocked.blocked, true);
@@ -411,13 +434,15 @@ test('buildGoal gates /goal behind ## Plan and composes a copy-ready prompt once
   assert.equal(linked.blocked, false);
   assert.deepEqual(linked.completion_waiting_on.map((d) => d.id), ['D-0002']);
   assert.match(linked.prompt, /`complete` will be refused/);
-  const done = buildGoal({ ...state.byId.get('T-0001'), _body: `${state.byId.get('T-0001')._body}\n## Plan\n\n1. Done.\n` }, state);
+  const done = buildGoal({ ...state.byId.get('T-0001'), _body: `${state.byId.get('T-0001')._body}\n\n## Plan\n\n1. Already completed the work.\n` }, state);
   assert.equal(done.done, true);
   assert.deepEqual(done.approved.map((d) => d.id), ['D-0001']);
+  assert.match(done.prompt, /STATUS: This task is already done/);
+  assert.match(done.prompt, /D-0001/);
   const long = { ...state.byId.get('T-0004'), _body: `# ready a\n\nSummary of T-0004\n\n## Plan\n\n1. Step one.\n\n${'x'.repeat(9000)}` };
   const trunc = buildGoal(long, state);
-  assert.match(trunc.prompt, /\[Truncated\. Run `node \.harness\/bin\/harness\.mjs show T-0004`/);
-  assert.ok(trunc.prompt.length < 9000);
+  assert.doesNotMatch(trunc.prompt, /xxxxxxxx/);
+  assert.ok(trunc.prompt.length < 600, `slim /goal should stay compact, got ${trunc.prompt.length} chars`);
 });
 
 test('GET /api/item returns a goal for tasks only, gates on ## Plan, and ships the handoff UI', async () => {
@@ -584,6 +609,11 @@ test('renderMarkdown renders task-scoped images safely', () => {
   assert.doesNotMatch(renderMarkdown('![a](a.png)'), /<img/);
 });
 
+test('renderMarkdown wraps checklist item inline content in a single span', () => {
+  const html = renderMarkdown('- [ ] Run `validate` and check `T-0001`');
+  assert.match(html, /<li class="check"><span class="box" aria-hidden="true"><\/span><span class="check-text">Run <code>validate<\/code> and check <code>T-0001<\/code><\/span><\/li>/);
+});
+
 function rawGet(port, rawPath, method = 'GET') {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path: rawPath, method, headers: { Host: 'localhost' } }, (res) => {
@@ -667,7 +697,7 @@ test('plan writes and updates ## Plan without touching base sections and enforce
   assert.equal(p2.code, 0, p2.stdout + p2.stderr);
   const bodyAfterPlan = cli(root, 'show', id2).json.body;
   assert.ok(bodyAfterPlan.includes(THREE_BODY), 'base three sections must remain intact');
-  assert.match(bodyAfterPlan, /## Expected Output[\s\S]*## Plan\n\n1\. Updated step\./);
+  assert.match(bodyAfterPlan, /## Expected Output[\s\S]*## Plan\n\nDecisions applied:\n- D-0001 [^\n]*\n\n1\. Updated step\./);
 
   // claim locks base + ## Plan; tampering with ## Plan causes complete to exit 3
   assert.equal(cli(root, 'claim', id2, '--session', 'p2').code, 0);
@@ -819,4 +849,585 @@ test('control plane creates daily tasks and exposes runs and cadence filters in 
   } finally {
     server.close();
   }
+});
+
+test('PROMPT-005: buildGoal next_step, GET /api/item, CLI goal, and Next Step UI cover every task state', async () => {
+  const root = workspace();
+  const { buildGoal } = await import('../lib/goal.mjs');
+  const { loadAll } = await import('../lib/store.mjs');
+  const { start } = await import('../server.mjs');
+
+  // Create a due daily task and a blocked daily task
+  const dailyDueId = cli(root, 'new-task', '--title', 'Daily check', '--summary', 'Run daily check', '--cadence', 'daily', '--body', THREE_BODY).json.id;
+  const dailyBlockedId = cli(root, 'new-task', '--title', 'Blocked daily', '--summary', 'Wait on D-0002', '--cadence', 'daily', '--depends-on', 'D-0002', '--body', THREE_BODY).json.id;
+
+  let state = loadAll(root);
+  // 1. Unplanned unblocked one-time -> /awr-plan <T-ID>, copyable: true
+  const unplanned = buildGoal(state.byId.get('T-0004'), state);
+  assert.equal(unplanned.awaiting_plan, true);
+  assert.equal(unplanned.next_step.kind, 'plan');
+  assert.equal(unplanned.next_step.copyable, true);
+  assert.equal(unplanned.next_step.command, '/awr-plan T-0004');
+  assert.equal(unplanned.next_step.prompt, '/awr-plan T-0004');
+
+  // 2. Unplanned blocked one-time -> blocked takes precedence, copyable: false
+  const unplannedBlocked = buildGoal(state.byId.get('T-0006'), state);
+  assert.equal(unplannedBlocked.awaiting_plan, true);
+  assert.equal(unplannedBlocked.blocked, true);
+  assert.equal(unplannedBlocked.next_step.kind, 'blocked');
+  assert.equal(unplannedBlocked.next_step.copyable, false);
+  assert.equal(unplannedBlocked.next_step.command, null);
+  assert.equal(unplannedBlocked.next_step.prompt, null);
+
+  // 3. Legacy done one-time without ## Plan -> done takes precedence, copyable: false
+  const legacyDone = buildGoal(state.byId.get('T-0001'), state);
+  assert.equal(legacyDone.done, true);
+  assert.equal(legacyDone.next_step.kind, 'done');
+  assert.equal(legacyDone.next_step.copyable, false);
+  assert.equal(legacyDone.next_step.command, null);
+  assert.equal(legacyDone.next_step.prompt, null);
+
+  // 4. Daily due_today -> /awr-daily, copyable: true
+  const dailyDue = buildGoal(state.byId.get(dailyDueId), state);
+  assert.equal(dailyDue.daily_status, 'due_today');
+  assert.equal(dailyDue.next_step.kind, 'daily');
+  assert.equal(dailyDue.next_step.copyable, true);
+  assert.equal(dailyDue.next_step.command, '/awr-daily');
+  assert.equal(dailyDue.next_step.prompt, '/awr-daily');
+
+  // 5. Daily blocked -> copyable: false
+  const dailyBlocked = buildGoal(state.byId.get(dailyBlockedId), state);
+  assert.equal(dailyBlocked.daily_status, 'blocked');
+  assert.equal(dailyBlocked.next_step.kind, 'blocked');
+  assert.equal(dailyBlocked.next_step.copyable, false);
+  assert.equal(dailyBlocked.next_step.prompt, null);
+
+  // Plan T-0004 and T-0006, and complete dailyDueId for today
+  assert.equal(cli(root, 'plan', 'T-0004', '--plan', '1. Execute T-0004.').code, 0);
+  assert.equal(cli(root, 'plan', 'T-0006', '--plan', '1. Execute T-0006.').code, 0);
+  assert.equal(cli(root, 'claim', dailyDueId, '--session', 'p5').code, 0);
+  assert.equal(cli(root, 'append', dailyDueId, '--evidence', 'Verified daily health check output.', '--session', 'p5').code, 0);
+  assert.equal(cli(root, 'complete', dailyDueId, '--session', 'p5').code, 0);
+
+  state = loadAll(root);
+  // 6. Planned ready one-time -> full /goal prompt, copyable: true
+  const plannedReady = buildGoal(state.byId.get('T-0004'), state);
+  assert.equal(plannedReady.next_step.kind, 'goal');
+  assert.equal(plannedReady.next_step.copyable, true);
+  assert.equal(plannedReady.next_step.command, '/goal');
+  assert.equal(plannedReady.next_step.prompt, plannedReady.prompt);
+  assert.match(plannedReady.next_step.prompt, /^\/goal Complete harness task T-0004:/);
+
+  // 7. Planned blocked one-time -> copyable: false (while CLI prompt stays intact)
+  const plannedBlocked = buildGoal(state.byId.get('T-0006'), state);
+  assert.equal(plannedBlocked.blocked, true);
+  assert.equal(plannedBlocked.next_step.kind, 'blocked');
+  assert.equal(plannedBlocked.next_step.copyable, false);
+  assert.equal(plannedBlocked.next_step.prompt, null);
+  assert.match(plannedBlocked.prompt, /STATUS: BLOCKED/);
+
+  // 8. Daily completed_today -> copyable: false
+  const dailyDone = buildGoal(state.byId.get(dailyDueId), state);
+  assert.equal(dailyDone.daily_status, 'completed_today');
+  assert.equal(dailyDone.next_step.kind, 'completed_today');
+  assert.equal(dailyDone.next_step.copyable, false);
+  assert.equal(dailyDone.next_step.prompt, null);
+
+  // 9. CLI plain-text goal output remains unchanged for ready, blocked, daily
+  const rawReady = spawnSync(process.execPath, [CLI, 'goal', 'T-0004'], { env: { ...process.env, HARNESS_ROOT: root, HARNESS_SESSION: '' }, encoding: 'utf8' });
+  assert.equal(rawReady.status, 0, rawReady.stderr);
+  assert.equal(rawReady.stdout.trimEnd(), plannedReady.prompt.trimEnd());
+  const rawDaily = spawnSync(process.execPath, [CLI, 'goal', dailyDueId], { env: { ...process.env, HARNESS_ROOT: root, HARNESS_SESSION: '' }, encoding: 'utf8' });
+  assert.equal(rawDaily.status, 0, rawDaily.stderr);
+  assert.equal(rawDaily.stdout.trimEnd(), dailyDone.prompt.trimEnd());
+  assert.doesNotMatch(rawDaily.stdout, /^\/goal /);
+
+  // 10. GET /api/item preserves legacy fields and serves next_step + updated Next Step UI
+  const server = await start({ port: 0, root, quiet: true });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const get = async (id) => (await fetch(`${base}/api/item/${id}`)).json();
+    const apiReady = await get('T-0004');
+    assert.equal(apiReady.goal.awaiting_plan, false);
+    assert.equal(apiReady.goal.blocked, false);
+    assert.equal(apiReady.goal.next_step.kind, 'goal');
+    assert.equal(apiReady.goal.next_step.copyable, true);
+    assert.equal(apiReady.goal.next_step.prompt, apiReady.goal.prompt);
+
+    const apiBlocked = await get('T-0006');
+    assert.equal(apiBlocked.goal.blocked, true);
+    assert.equal(apiBlocked.goal.next_step.kind, 'blocked');
+    assert.equal(apiBlocked.goal.next_step.copyable, false);
+
+    const apiDone = await get('T-0001');
+    assert.equal(apiDone.goal.done, true);
+    assert.equal(apiDone.goal.next_step.kind, 'done');
+    assert.equal(apiDone.goal.next_step.copyable, false);
+
+    const apiDailyDone = await get(dailyDueId);
+    assert.equal(apiDailyDone.goal.daily_status, 'completed_today');
+    assert.equal(apiDailyDone.goal.next_step.kind, 'completed_today');
+    assert.equal(apiDailyDone.goal.next_step.copyable, false);
+
+    const js = await (await fetch(`${base}/app.js`)).text();
+    assert.match(js, /g\.next_step/);
+    assert.match(js, /Next Step/);
+    assert.match(js, /\/awr-plan/);
+    assert.match(js, /\/awr-daily/);
+    assert.match(js, /ns\.copyable/);
+    const css = await (await fetch(`${base}/style.css`)).text();
+    assert.match(css, /\.goal-title/);
+    assert.match(css, /\.goal pre\.goal-cmd/);
+  } finally {
+    server.close();
+  }
+});
+
+test('PROMPT-006: all CLI decisions start in review and block dependent tasks until human web approval, and slim /goal omits body/rules', async () => {
+  const root = workspace();
+  const { start } = await import('../server.mjs');
+  const created = cli(root, 'new-task', '--title', 'Auth refactor', '--summary', 'Refactor auth middleware', '--body', THREE_BODY);
+  assert.equal(created.code, 0, created.stdout + created.stderr);
+  const tid = created.json.id;
+
+  // No CLI pre-approval bypass exists: new-decision is removed, and --approved / --human-confirmed are refused with exit 3
+  assert.equal(cli(root, 'new-decision', '--task', tid, '--title', 'Require HMAC', '--summary', 'Use HMAC-SHA256', '--approved', '--human-confirmed', '--session', 'awr-task').code, 2);
+  assert.equal(cli(root, 'propose-decision', '--task', tid, '--title', 'Bypass', '--summary', 'No', '--approved', '--session', 'awr-task').code, 3);
+  assert.equal(cli(root, 'propose-decision', '--task', tid, '--title', 'Bypass', '--summary', 'No', '--human-confirmed', '--session', 'awr-task').code, 3);
+  assert.equal(cli(root, 'approve', 'D-0002').code, 3);
+  assert.equal(cli(root, 'deprecate', 'D-0002').code, 3);
+
+  // Post-task system decision candidate goes through propose-decision -> review, blocking the dependent task
+  const bodyFile = path.join(root, 'review-dec.md');
+  fs.writeFileSync(bodyFile, 'All webhooks must verify X-Signature with HMAC-SHA256.');
+  const pd = cli(root, 'propose-decision', '--task', tid, '--title', 'Verify webhook signatures', '--summary', 'Require HMAC-SHA256 on all webhook routes', '--body-file', bodyFile, '--tags', 'security,system', '--session', 'awr-task');
+  assert.equal(pd.code, 0, pd.stdout + pd.stderr);
+  const did = pd.json.decision;
+  assert.equal(pd.json.task, tid);
+  assert.equal(pd.json.task_status, 'blocked');
+
+  const dec = cli(root, 'show', did).json;
+  assert.equal(dec.status, 'review');
+  assert.ok(dec.links.includes(tid));
+  assert.match(dec.body, /X-Signature with HMAC-SHA256/);
+
+  const blockedTask = cli(root, 'show', tid).json;
+  assert.equal(blockedTask.status, 'blocked');
+  assert.ok(blockedTask.depends_on.includes(did));
+  assert.ok(blockedTask.links.includes(did));
+
+  // Dependent task cannot be claimed and goal/next_step stays blocked until a human approves the decision
+  assert.equal(cli(root, 'claim', tid, '--session', 'work-1').code, 3);
+  const blockedGoal = cli(root, 'goal', tid);
+  assert.equal(blockedGoal.code, 0);
+  assert.equal(blockedGoal.json.blocked, true);
+  assert.equal(blockedGoal.json.next_step.kind, 'blocked');
+  assert.equal(blockedGoal.json.next_step.copyable, false);
+
+  // Human approves the decision in the web control plane -> task unblocks to todo
+  const server = await start({ port: 0, root, quiet: true });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const res = await fetch(`${base}/api/decisions/${did}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, 'approved');
+    assert.deepEqual(body.unblocked, [{ id: tid, status: 'todo' }]);
+  } finally {
+    server.close();
+  }
+
+  assert.equal(cli(root, 'show', did).json.status, 'approved');
+  assert.equal(cli(root, 'show', tid).json.status, 'todo');
+
+  // Events recorded properly and reindex is idempotent (eventsAdded === 0)
+  const events = fs.readFileSync(path.join(root, '.harness', 'events', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const decEvents = events.filter((e) => e.id === did);
+  assert.deepEqual(decEvents.map((e) => e.type), ['decision.created', 'decision.approved']);
+  assert.equal(decEvents[1].actor, 'web');
+  assert.equal(cli(root, 'reindex').json.eventsAdded, 0);
+  assert.equal(cli(root, 'validate').code, 0);
+
+  // Plan unlocks slim /goal pointer (no body dump, no Harness rules block), and claim now succeeds
+  assert.equal(cli(root, 'plan', tid, '--plan', '1. Implement HMAC check.\n2. Verify webhook tests.').code, 0);
+  const goalRes = cli(root, 'goal', tid);
+  assert.equal(goalRes.code, 0);
+  assert.equal(goalRes.json.blocked, false);
+  assert.equal(goalRes.json.next_step.kind, 'goal');
+  assert.match(goalRes.json.prompt, new RegExp(`^/goal Complete harness task ${tid}: Auth refactor`));
+  assert.match(goalRes.json.prompt, /Summary: Refactor auth middleware/);
+  assert.match(goalRes.json.prompt, new RegExp(`- ${did} Verify webhook signatures`));
+  assert.match(goalRes.json.prompt, new RegExp(`claim ${tid} --session <session>`));
+  assert.match(goalRes.json.prompt, new RegExp(`show ${tid}`));
+  assert.doesNotMatch(goalRes.json.prompt, /## Context|## Task|## Expected Output|## Plan|Harness rules:|Implement HMAC check/);
+  assert.equal(cli(root, 'claim', tid, '--session', 'work-1').code, 0);
+
+  // Skill docs stay consistent with review-only decision creation and slim /goal
+  const ht = fs.readFileSync(path.join(REPO, '.agents', 'skills', 'awr-task', 'SKILL.md'), 'utf8');
+  assert.doesNotMatch(ht, /--approved --human-confirmed|new-decision/);
+  assert.match(ht, /propose-decision/);
+  const hw = fs.readFileSync(path.join(REPO, '.agents', 'skills', 'awr-work', 'SKILL.md'), 'utf8');
+  assert.match(hw, /compact pointer/i);
+  assert.doesNotMatch(hw, /new-decision --approved/);
+});
+
+// ---------- PROMPT-007: decision consult gate ----------
+
+const EVENTS = (root) => fs.readFileSync(path.join(root, '.harness', 'events', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+const bodyOf = (root, id) => fs.readFileSync(fileOf(root, id), 'utf8');
+// Fixture: D-0001 approved, plus D-0004 approved (extra), D-0002 review, D-0003 deprecated.
+function consultWorkspace() {
+  const root = workspace();
+  put(root, 'decision', 'D-0004', 'extra-rule', { status: 'approved' }, '## Decision\n\nAlways write task content in English.\n');
+  assert.equal(cliRaw(root, 'reindex').code, 0);
+  return root;
+}
+const refusal = (r, { reason, related, fix = 'consult --session' }) => {
+  assert.equal(r.code, 3, r.stdout + r.stderr);
+  const m = r.json.error;
+  assert.match(m, reason, 'states the reason');
+  assert.match(m, /Related decisions: /, 'lists related decisions');
+  assert.match(m, related, 'names the decision(s)');
+  assert.match(m, /Fix: /, 'tells how to fix');
+  assert.ok(m.includes(fix), `fix mentions ${fix}`);
+};
+
+test('PROMPT-007: new-task, plan and claim are refused without a declaration, with reason, related decisions and a fix', () => {
+  const root = consultWorkspace();
+  refusal(cliRaw(root, 'new-task', '--title', 'X', '--summary', 'y', '--session', 'a1'), { reason: /has not declared which approved decisions/, related: /D-0001 \(approved choice\)/ });
+  refusal(cliRaw(root, 'new-task', '--title', 'X', '--summary', 'y'), { reason: /no session identity/, related: /D-0001/ });
+  assert.ok(!fs.existsSync(path.join(root, 'tasks', 'T-0007')), 'nothing was created');
+
+  refusal(cliRaw(root, 'plan', 'T-0004', '--plan', '1. Do it carefully.', '--session', 'a1'), { reason: /cannot write a plan for T-0004/, related: /D-0001/, fix: '--task T-0004' });
+  refusal(cliRaw(root, 'plan', 'T-0004', '--plan', '1. Do it carefully.'), { reason: /no session identity/, related: /D-0001/ });
+  refusal(cliRaw(root, 'claim', 'T-0004', '--session', 'a1'), { reason: /cannot claim T-0004/, related: /D-0001/, fix: '--task T-0004' });
+  assert.equal(cliRaw(root, 'claim', 'T-0004').code, 2, 'claim still needs --session');
+
+  // After a real declaration each step passes
+  assert.equal(cliRaw(root, 'consult', '--session', 'a1', '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'new-task', '--title', 'X', '--summary', 'y', '--session', 'a1').code, 0);
+  assert.equal(cliRaw(root, 'plan', 'T-0004', '--plan', '1. Do it right.', '--session', 'a1').code, 0);
+  assert.equal(cliRaw(root, 'claim', 'T-0004', '--session', 'a1').code, 0);
+});
+
+test('PROMPT-007: a workspace with no decisions works as before, and propose-decision is never gated', () => {
+  const root = emptyWorkspace();
+  let r = cliRaw(root, 'new-task', '--title', 'Plain', '--summary', 'no decisions exist', '--body', THREE_BODY);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const id = r.json.id;
+  assert.equal(cliRaw(root, 'plan', id, '--plan', '1. Run the checks.').code, 0);
+  assert.equal(cliRaw(root, 'claim', id, '--session', 'plain').code, 0);
+  assert.equal(cliRaw(root, 'append', id, '--evidence', 'Ran the checks: all green today.', '--session', 'plain').code, 0);
+  r = cliRaw(root, 'complete', id, '--session', 'plain');
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(bodyOf(root, id), /Decisions Applied|Decisions applied/, 'no section when there was nothing to declare');
+  assert.equal(cliRaw(root, 'validate').code, 0);
+
+  // `--none` needs no reason when there is nothing to choose
+  assert.equal(cliRaw(root, 'consult', '--session', 'plain', '--none').code, 0);
+
+  // Escalation never needs a declaration (requirement 8)
+  const w = consultWorkspace();
+  const pd = cliRaw(w, 'propose-decision', '--task', 'T-0004', '--title', 'Missing rule', '--summary', 'No decision covers this', '--session', 'undeclared');
+  assert.equal(pd.code, 0, pd.stdout + pd.stderr);
+});
+
+test('PROMPT-007: consult returns the full decision text; decisions must be approved; --none needs a real reason', () => {
+  const root = consultWorkspace();
+  const r = cliRaw(root, 'consult', '--session', 'c1', '--decisions', 'D-0004');
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.json.declared[0].content, /Always write task content in English\./);
+  assert.deepEqual(r.json.not_chosen.map((d) => d.id), ['D-0001']);
+  const text = spawnSync(process.execPath, [CLI, 'consult', '--session', 'c1', '--decisions', 'D-0004'], { env: { ...process.env, HARNESS_ROOT: root }, encoding: 'utf8' });
+  assert.match(text.stdout, /----- D-0004 -----[\s\S]*Always write task content in English\./);
+  assert.match(text.stdout, /does not replace following/);
+
+  refusal(cliRaw(root, 'consult', '--session', 'c1', '--decisions', 'D-0002'), { reason: /D-0002 is review/, related: /D-0002/, fix: 'Fix: ' });
+  refusal(cliRaw(root, 'consult', '--session', 'c1', '--decisions', 'D-0003'), { reason: /D-0003 is deprecated/, related: /D-0003/, fix: 'Fix: ' });
+  assert.equal(cliRaw(root, 'consult', '--session', 'c1', '--decisions', 'D-9999').code, 4);
+  assert.equal(cliRaw(root, 'consult', '--decisions', 'D-0001').code, 2, 'a declaration needs a session identity');
+  assert.equal(cliRaw(root, 'consult', '--session', 'c1').code, 2, 'must choose something');
+  assert.equal(cliRaw(root, 'consult', '--session', 'c1', '--none', '--decisions', 'D-0001').code, 2);
+  refusal(cliRaw(root, 'consult', '--session', 'c1', '--none'), { reason: /needs a real reason/, related: /D-0001/ });
+  refusal(cliRaw(root, 'consult', '--session', 'c1', '--none', '--reason', 'n/a'), { reason: /needs a real reason/, related: /D-0004/ });
+  const ok = cliRaw(root, 'consult', '--session', 'c1', '--none', '--reason', 'Only touches generated wiki files, no rule applies');
+  assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+  assert.equal(ok.json.none, true);
+});
+
+test('PROMPT-007: a declaration that omits a decision attached to the task is refused, at consult and at the gate', () => {
+  const root = consultWorkspace();
+  const id = cli(root, 'new-task', '--title', 'Attached', '--summary', 'Has D-0004 attached', '--body', THREE_BODY, '--depends-on', 'D-0004', '--session', 'h1').json.id;
+  refusal(cliRaw(root, 'consult', '--session', 'a1', '--task', id, '--decisions', 'D-0001'), { reason: /omits decision\(s\) a human attached to T-\d+: D-0004/, related: /D-0004 \(extra rule\)/, fix: '--decisions D-0001,D-0004' });
+  refusal(cliRaw(root, 'consult', '--session', 'a1', '--task', id, '--none', '--reason', 'I think nothing applies to this task'), { reason: /attached to it/, related: /D-0004/, fix: `--task ${id}` });
+  // A session-level declaration that skipped it does not pass the task gates either
+  assert.equal(cliRaw(root, 'consult', '--session', 'a2', '--decisions', 'D-0001').code, 0);
+  refusal(cliRaw(root, 'plan', id, '--plan', '1. Do it carefully.', '--session', 'a2'), { reason: /omits decision\(s\) a human attached to/, related: /D-0004/, fix: `--task ${id}` });
+  refusal(cliRaw(root, 'claim', id, '--session', 'a2'), { reason: /omits decision\(s\) a human attached to/, related: /D-0004/ });
+  // Review/deprecated links are not binding and never required
+  const t5 = cli(root, 'new-task', '--title', 'Links review', '--summary', 'x', '--links', 'D-0002,D-0003', '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', 'a3', '--task', t5, '--decisions', 'D-0001').code, 0);
+  // Including the attached decision passes
+  assert.equal(cliRaw(root, 'consult', '--session', 'a2', '--task', id, '--decisions', 'D-0001,D-0004').code, 0);
+  assert.equal(cliRaw(root, 'plan', id, '--plan', '1. Do it carefully.', '--session', 'a2').code, 0);
+});
+
+test('PROMPT-007: a declaration belongs to its session; the planner declaration does not let the executor pass', () => {
+  const root = consultWorkspace();
+  const id = cli(root, 'new-task', '--title', 'Handoff', '--summary', 'plan then execute', '--body', THREE_BODY, '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', 'planner', '--task', id, '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'plan', id, '--plan', '1. Run the checks.', '--session', 'planner').code, 0);
+  refusal(cliRaw(root, 'claim', id, '--session', 'worker'), { reason: /session "worker" has not declared/, related: /D-0001/, fix: `--session worker --task ${id}` });
+  refusal(cliRaw(root, 'plan', id, '--plan', '1. Changed the plan.', '--session', 'planner2'), { reason: /session "planner2" has not declared/, related: /D-0001/ });
+  assert.equal(cliRaw(root, 'consult', '--session', 'worker', '--task', id, '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'claim', id, '--session', 'worker').code, 0);
+  // someone else's session-level declaration cannot create a task
+  refusal(cliRaw(root, 'new-task', '--title', 'Borrowed', '--summary', 'x', '--session', 'thief'), { reason: /has not declared/, related: /D-0001/ });
+  // and a task-scoped declaration for another task does not cover this one
+  const other = cli(root, 'new-task', '--title', 'Other', '--summary', 'x', '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', 'solo', '--task', other, '--decisions', 'D-0001').code, 0);
+  refusal(cliRaw(root, 'claim', 'T-0004', '--session', 'solo'), { reason: /cannot claim T-0004/, related: /D-0001/ });
+});
+
+function claimedWithDecisions(root, session = 'w1', decisions = 'D-0001,D-0004') {
+  const id = cli(root, 'new-task', '--title', 'Running', '--summary', 'in flight', '--body', THREE_BODY, '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', session, '--task', id, '--decisions', decisions).code, 0);
+  assert.equal(cliRaw(root, 'plan', id, '--plan', '1. Run the checks.', '--session', session).code, 0);
+  assert.equal(cliRaw(root, 'claim', id, '--session', session).code, 0);
+  assert.equal(cliRaw(root, 'append', id, '--evidence', 'Ran the checks: everything passed today.', '--session', session).code, 0);
+  return id;
+}
+
+test('PROMPT-007: edits that only change whitespace are not changes; real edits only warn until complete', () => {
+  const root = consultWorkspace();
+  const id = claimedWithDecisions(root);
+  const f = fileOf(root, 'D-0004');
+  // whitespace only: extra blank lines, doubled spaces, CRLF, trailing spaces
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('Always write', 'Always   write').replace(/\n/g, '\r\n') + '\r\n\r\n   \r\n');
+  let ap = cliRaw(root, 'append', id, '--unplanned', 'Nothing unexpected, whitespace check.', '--session', 'w1');
+  assert.equal(ap.code, 0, ap.stdout + ap.stderr);
+  assert.equal(ap.json.warnings, undefined, 'whitespace-only change is not a change');
+  assert.deepEqual(cliRaw(root, 'boot', '--session', 'w1').json.decision_warnings, []);
+
+  // real edit: work continues with a warning, completion is blocked
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8') + '\nAlso write comments in English.\n');
+  ap = cliRaw(root, 'append', id, '--unplanned', 'Second note while editing happened.', '--session', 'w1');
+  assert.equal(ap.code, 0, 'work is not blocked');
+  assert.match(ap.json.warnings.join('\n'), /edited after you declared them: D-0004/);
+  assert.match(ap.json.warnings.join('\n'), /Fix before complete: node \.harness\/bin\/harness\.mjs consult --session w1 --task T-\d+ --decisions D-0001,D-0004/);
+  const b = cliRaw(root, 'boot', '--session', 'w1').json;
+  assert.equal(b.decision_warnings[0].id, id);
+  assert.equal(b.decision_warnings[0].status, 'stale');
+  assert.equal(cliRaw(root, 'claim', id, '--session', 'w1').json.resumed, true, 'resume still works');
+  refusal(cliRaw(root, 'complete', id, '--session', 'w1'), { reason: /edited after you declared them: D-0004/, related: /D-0004 \(extra rule\)/, fix: `--task ${id} --decisions D-0001,D-0004` });
+  assert.equal(cliRaw(root, 'show', id).json.status, 'in_progress');
+
+  assert.equal(cliRaw(root, 'consult', '--session', 'w1', '--task', id, '--decisions', 'D-0001,D-0004').code, 0);
+  assert.equal(cliRaw(root, 'complete', id, '--session', 'w1').code, 0);
+});
+
+test('PROMPT-007: removing a chosen decision or approving a new one blocks complete only, and re-consulting clears it', async () => {
+  const root = consultWorkspace();
+  const a = claimedWithDecisions(root, 'w1');
+  const b = claimedWithDecisions(root, 'w2', 'D-0001');
+  // a human removes D-0004 (file gone)
+  fs.unlinkSync(fileOf(root, 'D-0004'));
+  refusal(cliRaw(root, 'complete', a, '--session', 'w1'), { reason: /removed or are no longer approved: D-0004 \(missing\)/, related: /D-0004/ });
+  assert.equal(cliRaw(root, 'append', a, '--unplanned', 'Still working after the removal.', '--session', 'w1').code, 0);
+  // the other session never chose D-0004: not affected
+  assert.equal(cliRaw(root, 'complete', b, '--session', 'w2').code, 0);
+  assert.equal(cliRaw(root, 'consult', '--session', 'w1', '--task', a, '--decisions', 'D-0004').code, 4, 'a removed decision cannot be declared');
+  assert.equal(cliRaw(root, 'consult', '--session', 'w1', '--task', a, '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'complete', a, '--session', 'w1').code, 0);
+
+  // a new decision approved while two tasks run: only completion is blocked, not the work
+  const root2 = consultWorkspace();
+  const t1 = claimedWithDecisions(root2, 'x1');
+  const t2 = claimedWithDecisions(root2, 'x2');
+  const { start } = await import('../server.mjs');
+  const dec = cliRaw(root2, 'propose-decision', '--task', 'T-0005', '--title', 'New rule', '--summary', 'Added later', '--session', 'x3').json.decision;
+  const server = await start({ port: 0, root: root2, quiet: true });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/decisions/${dec}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 200);
+  } finally { server.close(); }
+  for (const [id, s] of [[t1, 'x1'], [t2, 'x2']]) {
+    const ap = cliRaw(root2, 'append', id, '--unplanned', 'Work continues after the new decision.', '--session', s);
+    assert.equal(ap.code, 0);
+    assert.match(ap.json.warnings.join('\n'), new RegExp(`approved after you declared: ${dec}`));
+    refusal(cliRaw(root2, 'complete', id, '--session', s), { reason: new RegExp(`approved after you declared: ${dec}`), related: new RegExp(dec) });
+  }
+  assert.equal(cliRaw(root2, 'consult', '--session', 'x1', '--task', t1, '--decisions', 'D-0001,D-0004').code, 0);
+  assert.equal(cliRaw(root2, 'complete', t1, '--session', 'x1').code, 0, 'one session re-declared; it can finish');
+  refusal(cliRaw(root2, 'complete', t2, '--session', 'x2'), { reason: /approved after you declared/, related: new RegExp(dec) });
+  assert.equal(cliRaw(root2, 'consult', '--session', 'x2', '--task', t2, '--decisions', `D-0001,D-0004,${dec}`).code, 0);
+  assert.equal(cliRaw(root2, 'complete', t2, '--session', 'x2').code, 0);
+});
+
+test('PROMPT-007: the reviewer sees the decisions applied in the task file, the plan, and the events', () => {
+  const root = consultWorkspace();
+  const id = claimedWithDecisions(root, 'w1', 'D-0001,D-0004');
+  assert.match(bodyOf(root, id), /## Plan\n\nDecisions applied:\n- D-0001 approved choice\n- D-0004 extra rule\n\n1\. Run the checks\./);
+  assert.equal(cliRaw(root, 'complete', id, '--session', 'w1').code, 0);
+  assert.match(bodyOf(root, id), /## Decisions Applied\n\nDeclared by session `w1` at [^\n]+\n\n- D-0001 approved choice\n- D-0004 extra rule\n\n## Evidence/);
+  assert.equal(cliRaw(root, 'validate').code, 0);
+  const ev = EVENTS(root).find((e) => e.type === 'task.completed' && e.id === id);
+  assert.deepEqual(ev.data.decisions_applied.decisions, ['D-0001', 'D-0004']);
+  assert.match(fs.readFileSync(path.join(root, '.harness', 'wiki', 'log.md'), 'utf8'), /decisions\.consulted/);
+  assert.equal(cliRaw(root, 'reindex').json.eventsAdded, 0);
+
+  // "none" with a reason is shown too
+  const id2 = cli(root, 'new-task', '--title', 'None applies', '--summary', 'x', '--body', THREE_BODY, '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', 'w9', '--task', id2, '--none', '--reason', 'Pure refactor of a test helper, no rule applies').code, 0);
+  assert.equal(cliRaw(root, 'plan', id2, '--plan', '1. Move the helper.', '--session', 'w9').code, 0);
+  assert.match(bodyOf(root, id2), /## Plan\n\nDecisions applied: none\. Pure refactor of a test helper, no rule applies\n\n1\. Move the helper\./);
+  assert.equal(cliRaw(root, 'claim', id2, '--session', 'w9').code, 0);
+  assert.equal(cliRaw(root, 'append', id2, '--evidence', 'Moved the helper; tests pass today.', '--session', 'w9').code, 0);
+  assert.equal(cliRaw(root, 'complete', id2, '--session', 'w9').code, 0);
+  assert.match(bodyOf(root, id2), /## Decisions Applied\n\nDeclared by session `w9` at [^\n]+\n\nNone\. Pure refactor of a test helper, no rule applies\n\n## Evidence/);
+
+  // re-planning with the header copied from `show` does not stack headers
+  const id3 = cli(root, 'new-task', '--title', 'Replan', '--summary', 'x', '--body', THREE_BODY, '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', 'w8', '--task', id3, '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'plan', id3, '--plan', '1. First draft step.', '--session', 'w8').code, 0);
+  assert.equal(cliRaw(root, 'plan', id3, '--plan', 'Decisions applied:\n- D-0001 approved choice\n\n1. Second draft step.', '--session', 'w8').code, 0);
+  assert.equal((bodyOf(root, id3).match(/Decisions applied:/g) || []).length, 1);
+  // a plan that is only the header is still an empty plan
+  assert.equal(cliRaw(root, 'plan', id3, '--plan', 'Decisions applied:\n- D-0001 approved choice', '--session', 'w8').code, 2);
+});
+
+test('PROMPT-007: daily runs record the decisions applied in the dated run file', () => {
+  const root = consultWorkspace();
+  const id = cli(root, 'new-task', '--title', 'Daily check', '--summary', 'daily', '--cadence', 'daily', '--body', THREE_BODY, '--session', 'h1').json.id;
+  assert.equal(cliRaw(root, 'consult', '--session', 'd1', '--task', id, '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'claim', id, '--session', 'd1').code, 0);
+  assert.equal(cliRaw(root, 'append', id, '--evidence', 'Checked the logs: zero errors today.', '--session', 'd1').code, 0);
+  const r = cliRaw(root, 'complete', id, '--session', 'd1');
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const run = fs.readdirSync(path.join(root, 'tasks', id, 'runs'))[0];
+  assert.match(fs.readFileSync(path.join(root, 'tasks', id, 'runs', run), 'utf8'), /## Decisions Applied\n\nDeclared by session `d1`[^\n]*\n\n- D-0001 approved choice/);
+  assert.deepEqual(r.json.decisions_applied, ['D-0001']);
+  assert.equal(cliRaw(root, 'validate').code, 0);
+});
+
+test('PROMPT-007: tasks already in progress at rollout are guided to declare, not broken', () => {
+  const root = consultWorkspace();
+  const id = claimedWithDecisions(root, 'old');
+  // simulate a task claimed before the feature existed: no declaration on record
+  const evFile = path.join(root, '.harness', 'events', 'events.jsonl');
+  fs.writeFileSync(evFile, fs.readFileSync(evFile, 'utf8').split('\n').filter((l) => !l.includes('decisions.consulted')).join('\n'));
+  assert.equal(cliRaw(root, 'validate').code, 0, 'validate still passes');
+  const b = cliRaw(root, 'boot', '--session', 'old');
+  assert.equal(b.code, 0);
+  assert.equal(b.json.decision_warnings[0].status, 'missing');
+  assert.match(b.json.decision_warnings[0].fix, new RegExp(`consult --session old --task ${id}`));
+  const text = spawnSync(process.execPath, [CLI, 'boot', '--session', 'old'], { env: { ...process.env, HARNESS_ROOT: root }, encoding: 'utf8' }).stdout;
+  assert.match(text, /warning: T-\d+: .*has not declared/);
+  const resumed = cliRaw(root, 'claim', id, '--session', 'old');
+  assert.equal(resumed.code, 0);
+  assert.match(resumed.json.warnings.join('\n'), /has not declared/);
+  assert.equal(cliRaw(root, 'append', id, '--unplanned', 'Found while resuming the old task.', '--session', 'old').code, 0);
+  refusal(cliRaw(root, 'complete', id, '--session', 'old'), { reason: /session "old" has not declared/, related: /D-0001/, fix: `--session old --task ${id}` });
+  assert.equal(cliRaw(root, 'consult', '--session', 'old', '--task', id, '--decisions', 'D-0001').code, 0);
+  assert.equal(cliRaw(root, 'complete', id, '--session', 'old').code, 0);
+});
+
+test('PROMPT-007: boot lists attached decisions and the consult step, goal names it, and master-prompts stay untouched', () => {
+  const root = consultWorkspace();
+  const before = hashDir(path.join(root, '.harness', 'master-prompts'));
+  const id = cli(root, 'new-task', '--title', 'Attached', '--summary', 'x', '--body', THREE_BODY, '--depends-on', 'D-0004', '--session', 'h1').json.id;
+  const b = cliRaw(root, 'boot', '--session', 'b1').json;
+  assert.equal(b.consult.required, true);
+  assert.deepEqual(b.ready_tasks.find((t) => t.id === id).attached_decisions, ['D-0004']);
+  assert.equal(b.next.consult_required, true);
+  assert.equal(cliRaw(root, 'consult', '--session', 'b1', '--task', id, '--decisions', 'D-0004').code, 0);
+  assert.equal(cliRaw(root, 'plan', id, '--plan', '1. Run the checks.', '--session', 'b1').code, 0);
+  const g = cliRaw(root, 'goal', id).json.prompt;
+  assert.match(g, new RegExp(`consult --session <session> --task ${id} --decisions <D-ids>`));
+  assert.match(g, /include D-0004/);
+  assert.match(g, /boot[\s\S]*consult[\s\S]*claim/, 'goal lists boot, consult, claim in the order the harness checks');
+  assert.match(cliRaw(root, 'help').json.help, /consult --session S/);
+  assert.equal(hashDir(path.join(root, '.harness', 'master-prompts')), before);
+});
+
+test('PROMPT-007: every awr skill states the rule in its role boundary and starts with "Consult approved decisions"', () => {
+  const skills = fs.readdirSync(path.join(REPO, '.agents', 'skills')).filter((n) => n.startsWith('awr-'));
+  assert.equal(skills.length, 5);
+  for (const name of skills) {
+    const md = fs.readFileSync(path.join(REPO, '.agents', 'skills', name, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+    const rb = md.match(/## Role boundary\n([\s\S]*?)(?=\n## )/);
+    assert.ok(rb, `${name}: has a Role boundary section`);
+    assert.match(rb[1], /follow the relevant approved decisions/i, `${name}: must follow decisions`);
+    assert.match(rb[1], /does not replace following/i, `${name}: declaring is not following`);
+    assert.match(rb[1], /propose-decision/, `${name}: missing rule -> propose-decision`);
+    if (name === 'awr-humanizer') {
+      // its numbered ### headings are pattern ids, so the workflow is the "How to work" list
+      const hw = md.match(/## How to work\n\n[^\n]*\n\n(1\. \*\*Consult approved decisions\.\*\*[^\n]*)\n2\. /);
+      assert.ok(hw, `${name}: first "How to work" step is Consult approved decisions`);
+      assert.match(hw[1], /boot/);
+      continue;
+    }
+    const steps = [...md.matchAll(/^### (\d+)\. (.+)$/gm)];
+    assert.equal(steps[0][1], '1', `${name}: first step is 1`);
+    assert.equal(steps[0][2], 'Consult approved decisions', `${name}: first step is the consult step`);
+    assert.match(md.slice(md.indexOf('### 1. Consult approved decisions')), /boot/, `${name}: step 1 starts up`);
+  }
+  for (const f of ['AGENTS.md', 'PROTOCOL.md']) {
+    const md = fs.readFileSync(path.join(REPO, f), 'utf8');
+    assert.match(md, /consult/, `${f} mentions consult`);
+    assert.match(md, /Consult approved decisions/i, `${f} names the step`);
+  }
+  const proto = fs.readFileSync(path.join(REPO, 'PROTOCOL.md'), 'utf8');
+  assert.match(proto, /decisions\.consulted/);
+  assert.match(proto, /Decisions Applied/);
+});
+
+test('PROMPT-007: a decision proposed mid-work and approved by a human becomes attached, so complete needs a new declaration', async () => {
+  const root = consultWorkspace();
+  const id = claimedWithDecisions(root, 'w1');
+  const pd = cliRaw(root, 'propose-decision', '--task', id, '--title', 'Escalated rule', '--summary', 'The work needed a rule', '--session', 'w1');
+  assert.equal(pd.code, 0, pd.stdout + pd.stderr);
+  const dec = pd.json.decision;
+  const { start } = await import('../server.mjs');
+  const server = await start({ port: 0, root, quiet: true });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/decisions/${dec}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 200);
+  } finally { server.close(); }
+  assert.equal(cliRaw(root, 'show', id).json.status, 'in_progress');
+  refusal(cliRaw(root, 'complete', id, '--session', 'w1'), { reason: new RegExp(`omits decision\\(s\\) a human attached to ${id}: ${dec}`), related: new RegExp(dec) });
+  assert.match(cliRaw(root, 'complete', id, '--session', 'w1').json.error, new RegExp(`approved after you declared: ${dec}`));
+  refusal(cliRaw(root, 'consult', '--session', 'w1', '--task', id, '--decisions', 'D-0001,D-0004'), { reason: /omits decision\(s\)/, related: new RegExp(dec), fix: `D-0001,D-0004,${dec}` });
+  assert.equal(cliRaw(root, 'consult', '--session', 'w1', '--task', id, '--decisions', `D-0001,D-0004,${dec}`).code, 0);
+  assert.equal(cliRaw(root, 'complete', id, '--session', 'w1').code, 0);
+  assert.match(bodyOf(root, id), new RegExp(`## Decisions Applied[\\s\\S]*- ${dec} Escalated rule`));
+});
+
+test('PROMPT-007: every consult refusal states reason, related decisions and a fix', () => {
+  const root = consultWorkspace();
+  const done = 'T-0001';
+  refusal(cliRaw(root, 'consult', '--session', 's1', '--task', done, '--decisions', 'D-0001'), { reason: /already done/, related: /D-0001|none/, fix: 'Fix: ' });
+  const id = claimedWithDecisions(root, 'holder');
+  refusal(cliRaw(root, 'consult', '--session', 'intruder', '--task', id, '--decisions', 'D-0001'), { reason: /held by session "holder"/, related: /none/, fix: 'holder' });
+  const noSession = cliRaw(root, 'consult', '--decisions', 'D-0001');
+  assert.equal(noSession.code, 2);
+  assert.match(noSession.json.error, /session without an identity[\s\S]*Related decisions: [\s\S]*D-0001[\s\S]*Fix: /);
+  const nothing = cliRaw(root, 'consult', '--session', 's1');
+  assert.equal(nothing.code, 2);
+  assert.match(nothing.json.error, /Related decisions: [\s\S]*Fix: /);
+});
+
+test('PROMPT-007: the goal handoff and awaiting-plan cues name the consult step before plan', () => {
+  const root = consultWorkspace();
+  const id = cli(root, 'new-task', '--title', 'Needs plan', '--summary', 'x', '--body', THREE_BODY, '--session', 'h1').json.id;
+  const g = cliRaw(root, 'goal', id).json;
+  assert.match(g.prompt, /consult --session <session> --task T-\d+ --decisions <D-ids>[\s\S]*plan T-\d+ --plan-file/);
+  assert.match(g.next_step.cue, /consult --session <session> --task T-\d+ --decisions <D-ids>[\s\S]*plan T-\d+ --plan-file/);
+  const help = cliRaw(root, 'help').json.help;
+  assert.match(help, /complete <T-ID> --session S/);
+  assert.match(help, /needs a consult declaration/);
 });

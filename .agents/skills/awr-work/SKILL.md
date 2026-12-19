@@ -1,7 +1,7 @@
 ---
 name: awr-work
 description: Execute a planned one-time task (from /goal or the ready queue) strictly following ## Plan and approved decisions, append ## Unplanned Work and ## Evidence, validate, and complete. Use whenever asked to implement or resume a one-time T-xxxx task. Do NOT use to create tasks (use awr-task), author ## Plan (use awr-plan), run daily tasks (use awr-daily), or approve/deprecate decisions.
-version: 2.0.0
+version: 2.1.0
 ---
 
 # awr-work
@@ -10,8 +10,9 @@ Execute a planned `one-time` task through the Workspace Work Runtime CLI (`node 
 
 ## Role boundary
 
+- Follow the relevant approved decisions in everything you do while this skill is active (task content, plan, code, evidence). Declaring them with `consult` is evidence that you reviewed them; it does not replace following them. If the work needs a rule no decision covers, raise it with `propose-decision`; never invent one.
 - Execute planned `one-time` tasks only. If a `one-time` task lacks `## Plan`, stop and direct the user to `awr-plan` (`complete` exits `3` without `## Plan`).
-- Never call `new-task` on your own initiative, and never run `approve` or `deprecate` (human-only in `node .harness/server.mjs`).
+- Never call `new-task` on your own initiative, and never run `approve` or `deprecate` (human-only in `node .harness/server.mjs`). All CLI-created decisions start in `review` via `propose-decision`.
 - Act only on `approved` decisions. Treat `review` decisions as unresolved questions and `deprecated` decisions as dead history.
 - Never edit `## Context`, `## Task`, `## Expected Output`, or `## Plan` once a task is claimed (`spec_sha256` locks everything before `## Unplanned Work` / `## Evidence`).
 - Never hand-edit `.harness/master-prompts/**`, `.harness/wiki/index.md`, `.harness/wiki/log.md`, or `.harness/events/events.jsonl`.
@@ -25,15 +26,24 @@ Resolve `<session>` in this order and reuse the exact name on every command:
 
 ## Workflow
 
-### 1. Boot the session
+### 1. Consult approved decisions
+Start up and review the approved decisions before anything else, so the todo list carries this step:
 ```sh
 node .harness/bin/harness.mjs boot --session <session> --json
 ```
 Read only this compact summary first; never bulk-read `tasks/` or `decisions/`.
+1. Read `approved_decisions` (id, title, summary). Find your target task: the `/goal` pointer, your own `in_progress` task, or the first planned task in `ready_tasks`. `boot` shows its `attached_decisions`, which are mandatory.
+2. Choose the decisions relevant to this work (attached ones plus any others that apply). The harness does not choose for you. Declare them:
+   ```sh
+   node .harness/bin/harness.mjs consult --session <session> --task <T-ID> --decisions <D-ids>
+   # or, only when none applies and the task has no attached decision:
+   node .harness/bin/harness.mjs consult --session <session> --task <T-ID> --none --reason "<why no approved decision applies>"
+   ```
+   `consult` prints the full text of the chosen decisions: read it and follow it. `claim` is refused without this declaration. If `append` or `boot` later warns that a chosen decision was edited or removed, or that a new decision was approved, review it and re-run `consult`: `complete` is refused until you do.
 
 ### 2. Pick, verify plan, and claim
-- **If assigned `<T-ID>` (e.g. via `/goal`):**
-  1. Check `boot` and `show <T-ID> --json`.
+- **If assigned `<T-ID>` (e.g. via `/goal` pointer):**
+  1. Treat `/goal` as a compact pointer only; run `show <T-ID> --json` to read `## Context`, `## Task`, `## Expected Output`, and `## Plan`.
   2. If `blocked`, `done`, or `cadence === 'daily'`, stop and report (`awr-daily` handles `daily` tasks).
   3. Confirm `## Plan` exists. If missing, stop and tell the user to run `awr-plan` first.
   4. Run `claim <T-ID> --session <session>` (resumes cleanly if already `in_progress` under your session).
@@ -43,10 +53,10 @@ Read only this compact summary first; never bulk-read `tasks/` or `decisions/`.
   3. If none exist, end the session and report what is `awaiting_plan`, `blocked`, or `awaiting_human_review`.
 
 ### 3. Read narrowly
-Run `show <T-ID> --json` and `show <D-ID>` only for `approved` decisions in `depends_on` or `links`. Check `links` too: a linked decision still in `review` blocks `complete`.
+Run `show <T-ID> --json`. The declared decisions were printed by `consult`; re-read one with `show <D-ID>` if needed. Check `links`: a linked decision still in `review` blocks `complete`.
 
 ### 4. Execute `## Plan` or escalate
-Follow the steps in `## Plan` and every referenced `approved` decision.
+Follow the steps in `## Plan` and every decision you declared. What you produce (code, evidence, notes) must comply with them.
 
 If requirements are missing, progress stalls, or an `approved` decision conflicts with the task, do not guess and do not retry in a loop:
 1. Write options and your recommendation to a temporary file outside the repository.
@@ -69,6 +79,7 @@ If requirements are missing, progress stalls, or an `approved` decision conflict
    node .harness/bin/harness.mjs complete <T-ID> --session <session>
    ```
    Fix any gate or validation failure from its error message; never hand-edit `status: done`.
+   On success `complete` writes `## Decisions Applied` (the decisions you declared, or `none` with your reason) into the task, which is what the human reviewer reads.
 
 ## Exit codes
 

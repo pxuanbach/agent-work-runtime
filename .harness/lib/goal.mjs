@@ -1,21 +1,82 @@
-// Builds the copyable `/goal` handoff prompt for a task, or status message when unplanned/daily. Pure: no I/O.
+// Builds the copyable `/goal` handoff prompt and `next_step` metadata for a task. Pure: no I/O.
 // Used by the local server (GET /api/item/:id) so the dashboard shows one source of truth.
 import { taskCadence, isDailyCompletedToday, localYmd } from './store.mjs';
 import { planCheck } from './sections.mjs';
 
 const CLI = 'node .harness/bin/harness.mjs';
-const MAX_BODY = 6000;
 
 const list = (v) => (Array.isArray(v) ? v.map(String) : []);
 
-// The body repeats the title and summary by convention; the prompt already states them.
-function stripLead(body, task) {
-  let b = String(body || '').replace(/\r\n?/g, '\n').replace(/^\s+/, '');
-  const h = b.match(/^#\s+(.*)\n+/);
-  if (h && h[1].trim() === String(task.title).trim()) b = b.slice(h[0].length);
-  const p = b.match(/^([^\n]+)\n(\n|$)/);
-  if (p && p[1].trim() === String(task.summary).trim()) b = b.slice(p[0].length);
-  return b.trim();
+// Map task lifecycle state to the single actionable Next Step shown in the dashboard.
+function buildNextStep(task, { cadence, dailyStatus, awaitingPlan, blocked, done, pending, reviewLinks, goalPrompt }) {
+  if (blocked) {
+    const waiting = pending.map((p) => `${p.id} (${p.status}) ${p.title}`).join('; ') || 'a pending decision';
+    return {
+      kind: 'blocked',
+      title: 'Next Step · Blocked',
+      label: 'Blocked',
+      command: null,
+      prompt: null,
+      copyable: false,
+      cue: `Waiting on human approval of: ${waiting}. Approve or deprecate before proceeding.`,
+    };
+  }
+  if (done) {
+    return {
+      kind: 'done',
+      title: 'Next Step · Done',
+      label: 'Done',
+      command: null,
+      prompt: null,
+      copyable: false,
+      cue: 'Already done. Nothing to run.',
+    };
+  }
+  if (cadence === 'daily') {
+    if (dailyStatus === 'completed_today') {
+      return {
+        kind: 'completed_today',
+        title: 'Next Step · Completed today',
+        label: 'Completed today',
+        command: null,
+        prompt: null,
+        copyable: false,
+        cue: 'Completed for today. Due again on the next local calendar day.',
+      };
+    }
+    return {
+      kind: 'daily',
+      title: 'Next Step · /awr-daily',
+      label: 'Due today',
+      command: '/awr-daily',
+      prompt: '/awr-daily',
+      copyable: true,
+      cue: 'Due today. Paste this into a new agent session to run due daily tasks autonomously.',
+    };
+  }
+  if (awaitingPlan) {
+    const cmd = `/awr-plan ${task.id}`;
+    return {
+      kind: 'plan',
+      title: 'Next Step · /awr-plan',
+      label: 'Awaiting plan',
+      command: cmd,
+      prompt: cmd,
+      copyable: true,
+      cue: `Record ## Plan to unlock /goal. Paste this into an agent session, or run \`${CLI} consult --session <session> --task ${task.id} --decisions <D-ids>\` then \`${CLI} plan ${task.id} --plan-file <file> --session <session>\`.`,
+    };
+  }
+  return {
+    kind: 'goal',
+    title: 'Next Step · /goal',
+    label: 'Ready',
+    command: '/goal',
+    prompt: goalPrompt,
+    copyable: true,
+    cue: reviewLinks.length
+      ? `Claimable, but completion waits on ${reviewLinks.map((d) => `${d.id} (${d.status})`).join(', ')}. Approve or deprecate before the agent finishes.`
+      : 'Ready to hand off. Paste this into a new agent session.',
+  };
 }
 
 export function buildGoal(task, state) {
@@ -47,6 +108,16 @@ export function buildGoal(task, state) {
     } else {
       lines.push('Run due daily tasks autonomously with the awr-daily skill (no one-time /goal handoff).');
     }
+    const nextStep = buildNextStep(task, {
+      cadence: 'daily',
+      dailyStatus,
+      awaitingPlan: false,
+      blocked,
+      done: false,
+      pending,
+      reviewLinks,
+      goalPrompt: null,
+    });
     return {
       cadence: 'daily',
       daily_status: dailyStatus,
@@ -59,6 +130,7 @@ export function buildGoal(task, state) {
       approved,
       completion_waiting_on: reviewLinks,
       prompt: lines.join('\n'),
+      next_step: nextStep,
     };
   }
 
@@ -67,11 +139,21 @@ export function buildGoal(task, state) {
     const lines = [
       `Awaiting plan for ${task.id}: ${task.title}`,
       '',
-      `No ## Plan section is recorded yet. Run \`${CLI} plan ${task.id} --plan-file <file>\` (or invoke the awr-plan skill) before handing off /goal.`,
+      `No ## Plan section is recorded yet. Invoke the awr-plan skill, or declare the decisions you apply with \`${CLI} consult --session <session> --task ${task.id} --decisions <D-ids>\` and then run \`${CLI} plan ${task.id} --plan-file <file> --session <session>\`, before handing off /goal.`,
     ];
     if (blocked) {
       lines.push('', `Blocked on human approval of: ${pending.map((p) => `${p.id} (${p.status}) ${p.title}`).join('; ') || 'a pending decision'}.`);
     }
+    const nextStep = buildNextStep(task, {
+      cadence: 'one-time',
+      dailyStatus: null,
+      awaitingPlan: true,
+      blocked,
+      done,
+      pending,
+      reviewLinks,
+      goalPrompt: null,
+    });
     return {
       cadence: 'one-time',
       awaiting_plan: true,
@@ -81,11 +163,9 @@ export function buildGoal(task, state) {
       approved,
       completion_waiting_on: reviewLinks,
       prompt: lines.join('\n'),
+      next_step: nextStep,
     };
   }
-
-  let body = stripLead(task._body, task);
-  if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY).trimEnd()}\n\n[Truncated. Run \`${CLI} show ${task.id}\` for the full task.]`;
 
   const out = [`/goal Complete harness task ${task.id}: ${task.title}`, '', `Summary: ${task.summary}`];
   if (blocked) {
@@ -94,18 +174,22 @@ export function buildGoal(task, state) {
   } else if (done) {
     out.push('', 'STATUS: This task is already done. Do not redo it; stop and report.');
   }
-  if (approved.length) out.push('', 'Approved decisions to follow (read each with `show <ID>`):', ...approved.map((d) => `- ${d.id} ${d.title}`));
-  if (reviewLinks.length) out.push('', 'Linked decisions still in review (NOT binding; do not act on them). `complete` will be refused until a human resolves them:', ...reviewLinks.map((d) => `- ${d.id} ${d.title}`));
-  out.push('', 'Task details (execute according to ## Plan):', body || '(no further details; see the summary)');
-  out.push('',
-    'Harness rules:',
-    `Your assignment is ${task.id}. Claim this task even if \`boot\` suggests another; if ${task.id} is not claimable, stop and report.`,
-    `1. Boot: ${CLI} boot --session <your-session-name> --json`,
-    `2. Claim: ${CLI} claim ${task.id} --session <your-session-name> (if it is already in_progress under your session, resume it).`,
-    `3. Read narrowly: \`show ${task.id}\`, then \`show <D-ID>\` only for the approved decisions above.`,
-    '4. Follow the recorded ## Plan and approved decisions only. Ignore decisions in review or deprecated.',
-    `5. If blocked or unsure, do not guess and do not retry in a loop: ${CLI} propose-decision --task ${task.id} --title "..." --summary "..." --body "..." --session <your-session-name>`,
-    `6. Finish: never edit ## Context, ## Task, ## Expected Output, or ## Plan (they are immutable after claim). Record unexpected findings with \`${CLI} append ${task.id} --unplanned-file <file>\` and proof (commands run, observed output, changed files, optional images under tasks/${task.id}/) with \`${CLI} append ${task.id} --evidence-file <file> --session <your-session-name>\`. Then ${CLI} validate, then ${CLI} complete ${task.id} --session <your-session-name>. A non-zero exit means the gate refused: read the message and fix the cause.`,
-    'Never approve or deprecate a decision (humans only, in the web control plane). Never edit .harness/master-prompts/, .harness/wiki/index.md, .harness/wiki/log.md or .harness/events/events.jsonl. Change status only through CLI commands.');
-  return { cadence: 'one-time', awaiting_plan: false, prompt: out.join('\n'), blocked, done, pending, approved, completion_waiting_on: reviewLinks };
+  if (approved.length) out.push('', 'Approved decisions to follow (`show <D-ID>`):', ...approved.map((d) => `- ${d.id} ${d.title}`));
+  if (reviewLinks.length) out.push('', 'Linked decisions still in review (NOT binding; `complete` will be refused until resolved):', ...reviewLinks.map((d) => `- ${d.id} ${d.title}`));
+  out.push(
+    '',
+    `Run \`awr-work\` (follow \`AGENTS.md\`): \`${CLI} boot --session <session> --json\`, declare the decisions you apply with \`${CLI} consult --session <session> --task ${task.id} --decisions <D-ids>\`${approved.length ? ` (include ${approved.map((d) => d.id).join(', ')})` : ''}, \`${CLI} claim ${task.id} --session <session>\`, then \`${CLI} show ${task.id}\`${approved.length ? ' and `show <D-ID>` for the approved decisions above' : ''} to read the task spec and plan.`,
+  );
+  const goalPrompt = out.join('\n');
+  const nextStep = buildNextStep(task, {
+    cadence: 'one-time',
+    dailyStatus: null,
+    awaitingPlan: false,
+    blocked,
+    done,
+    pending,
+    reviewLinks,
+    goalPrompt,
+  });
+  return { cadence: 'one-time', awaiting_plan: false, prompt: goalPrompt, blocked, done, pending, approved, completion_waiting_on: reviewLinks, next_step: nextStep };
 }

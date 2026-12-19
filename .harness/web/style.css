@@ -131,18 +131,25 @@ a.idlink:hover { color: var(--amber); }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font: 12px var(--mono); padding: 1px 8px; border-radius: 3px; background: #2a2f35; color: var(--ink-2); }
 .goal { border: 1px solid #3a4148; border-radius: 4px; padding: 12px; display: grid; gap: 8px; background: var(--bg); }
+.goal.awaiting { border-color: var(--amber-line); background: #1d1b14; }
+.goal.daily { border-color: #3a4148; }
+.goal.done, .goal.completed_today { border-color: var(--line); background: var(--panel); }
 .goal.blocked { border-color: #7a3030; background: #231518; }
 .goal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.goal-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .goal-head h3 { font-size: 14px; }
 .goal-cue { color: var(--ink-2); font-size: 13px; }
+.goal.done .goal-cue, .goal.completed_today .goal-cue { color: var(--ink-3); }
 .goal.blocked .goal-cue { color: var(--red-ink); }
 .goal pre { margin: 0; padding: 10px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--head); border-radius: 3px; font: 12.5px/1.5 var(--mono); }
+.goal pre.goal-cmd { padding: 8px 10px; font-size: 13px; color: var(--ink); border: 1px solid var(--line); }
 .md { max-width: 70ch; min-width: 0; }
 .md h2, .md h3, .md h4 { margin: 20px 0 6px; font-size: 15px; }
 .md h2 { font-size: 17px; }
 .md p { margin: 6px 0; }
 .md ul, .md ol { padding-left: 20px; margin: 6px 0; }
 .md li.check { list-style: none; margin-left: -18px; display: flex; gap: 8px; align-items: baseline; }
+.md li.check .check-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .md .box { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1.5px solid var(--ink-3); border-radius: 3px; font-size: 10px; flex: none; position: relative; top: 2px; }
 .md li.done .box { background: var(--grn-bg); border-color: var(--grn-ink); color: var(--grn-ink); }
 .md pre { background: var(--head); padding: 10px; border-radius: 4px; overflow: auto; }
@@ -192,6 +199,22 @@ a.idlink:hover { color: var(--amber); }
   .bar { gap: 14px; padding: 0 14px; overflow-x: auto; }
   .brand b, .pill { display: none; }
   #view { padding: 16px 14px 32px; }
+  .holds { display: none; }
+  .tbl thead { display: none; }
+  .tbl tbody tr { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 12px; padding: 12px 4px; border-bottom: 1px solid var(--line-2); }
+  .tbl td { display: block; padding: 0; border: 0; width: auto; }
+  .tbl .clk { grid-column: 1; }
+  .tbl .id { grid-column: 2; }
+  .tbl .st { grid-column: 3; justify-self: end; }
+  .tbl .what { grid-column: 1 / -1; max-width: none; }
+  .tbl .what .t { white-space: normal; }
+  .tbl .act { grid-column: 1 / -1; text-align: left; margin-top: 4px; }
+  .tbl .act:empty { display: none; }
+}
+/* The list column is narrower than the viewport when the detail pane is open (or expanded), so the
+   table stacks by the width of the list itself, not of the window. */
+#view { container: view / inline-size; }
+@container view (max-width: 680px) {
   .holds { display: none; }
   .tbl thead { display: none; }
   .tbl tbody tr { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 12px; padding: 12px 4px; border-bottom: 1px solid var(--line-2); }

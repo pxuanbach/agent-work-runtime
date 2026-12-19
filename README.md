@@ -35,6 +35,7 @@ node .harness/bin/harness.mjs <command> [options] [--json]
 |---|---|
 | `boot [--session S]` | Compact work state: approved decisions, in-progress, due daily today, ready one-time, and blocked tasks |
 | `list [--type task\|decision] [--status S] [--cadence one-time\|daily]` | Metadata-only listing |
+| `consult --session S [--task T-ID] (--decisions D-1,D-2 \| --none --reason R)` | Declare which approved decisions you apply (the first step of every `/awr-` skill). Prints their full text and records a `decisions.consulted` event. `new-task`, `plan`, and `claim` are refused without it; `complete` is refused if a declared decision changed since. `complete` writes `## Decisions Applied` for the reviewer |
 | `show <ID>` | Full file for one item |
 | `new-task --title T --summary S [--cadence one-time\|daily] [--tags a,b] [--links ..] [--depends-on ..] [--body B \| --body-file F]` | Create a task with `## Context`, `## Task`, `## Expected Output` (`blocked` if `--depends-on` has unapproved decisions) |
 | `plan <T-ID> (--plan T \| --plan-file F) [--session S]` | Write or update `## Plan` on a `one-time` task without modifying base sections (unlocks `/goal`) |

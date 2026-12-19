@@ -230,38 +230,54 @@ function stripLead(body, it) {
   return b;
 }
 
+function fallbackNextStep(it, g) {
+  if (g.blocked) return { kind: 'blocked', label: 'Blocked', command: null, prompt: null, copyable: false, cue: 'Waiting on human approval of a pending decision.' };
+  if (g.done) return { kind: 'done', label: 'Done', command: null, prompt: null, copyable: false, cue: 'Already done. Nothing to run.' };
+  if (g.cadence === 'daily') {
+    if (g.daily_status === 'completed_today') return { kind: 'completed_today', label: 'Completed today', command: null, prompt: null, copyable: false, cue: 'Completed for today. Due again on the next local calendar day.' };
+    return { kind: 'daily', label: 'Due today', command: '/awr-daily', prompt: '/awr-daily', copyable: true, cue: 'Due today. Paste this into a new agent session to run due daily tasks autonomously.' };
+  }
+  if (g.awaiting_plan) return { kind: 'plan', label: 'Awaiting plan', command: `/awr-plan ${it.id}`, prompt: `/awr-plan ${it.id}`, copyable: true, cue: 'Record ## Plan to unlock /goal.' };
+  return { kind: 'goal', label: 'Ready', command: '/goal', prompt: g.prompt, copyable: true, cue: 'Ready to hand off. Paste this into a new agent session.' };
+}
+
 function goalCard(it) {
   const g = it.goal;
   if (!g) return '';
-  if (g.cadence === 'daily') {
-    const label = g.daily_status === 'blocked' ? 'Blocked' : g.daily_status === 'completed_today' ? 'Completed today' : 'Due today';
-    const cls = g.daily_status === 'blocked' ? 'blocked' : 'daily';
-    const cue = g.daily_status === 'blocked'
-      ? `Waiting on human approval of ${g.pending.length ? g.pending.map((p) => `${idLink(p.id)} (${esc(p.status)})`).join(' ') : 'a pending decision'}.`
-      : g.daily_status === 'completed_today'
-        ? `Completed for today${g.last_run_at ? ` at ${esc(stamp(g.last_run_at))}` : ''}. Due again on the next local calendar day.`
-        : 'Due today. Run autonomously with the awr-daily skill.';
-    return `<section class="goal ${cls}" aria-label="Daily task status">
-        <div class="goal-head"><h3>Daily task · ${esc(label)}</h3></div>
-        <p class="goal-cue">${cue}</p>
-      </section>`;
+  const ns = g.next_step || fallbackNextStep(it, g);
+  const cmdTag = ns.kind === 'plan' ? '/awr-plan' : ns.kind === 'daily' ? '/awr-daily' : ns.kind === 'goal' ? '/goal' : '';
+  const heading = cmdTag ? `Next Step · <code>${esc(cmdTag)}</code>` : `Next Step · ${esc(ns.label || 'Status')}`;
+  const chipHtml = ns.kind === 'plan' ? '<span class="chip">AWAITING PLAN</span>'
+    : ns.kind === 'daily' ? '<span class="chip">DUE TODAY</span>' : '';
+  const clsMap = { plan: 'awaiting', goal: 'ready', daily: 'daily', blocked: 'blocked', done: 'done', completed_today: 'daily completed_today' };
+  const cls = clsMap[ns.kind] || (g.blocked ? 'blocked' : g.done ? 'done' : 'ready');
+  const aria = g.cadence === 'daily' ? 'Daily task next step' : 'Next step';
+
+  let cueHtml;
+  if (ns.kind === 'blocked') {
+    cueHtml = `<strong>Blocked.</strong> Waiting on human approval of ${g.pending?.length ? g.pending.map((p) => `${idLink(p.id)} (${esc(p.status)})`).join(' ') : 'a pending decision'}. Approve or deprecate before proceeding.`;
+  } else if (ns.kind === 'completed_today') {
+    cueHtml = `Completed for today${g.last_run_at ? ` at ${esc(stamp(g.last_run_at))}` : ''}. Due again on the next local calendar day.`;
+  } else if (ns.kind === 'goal' && (g.completion_waiting_on || []).length) {
+    cueHtml = `<strong>Claimable, but completion waits</strong> on ${g.completion_waiting_on.map((p) => `${idLink(p.id)} (${esc(p.status)})`).join(' ')}. Approve or deprecate before the agent finishes.`;
+  } else if (ns.kind === 'plan') {
+    cueHtml = `Record <code>## Plan</code> to unlock <code>/goal</code>. Paste this command into an agent session, or run <code>node .harness/bin/harness.mjs plan ${esc(it.id)} --plan-file &lt;file&gt;</code>.`;
+  } else {
+    cueHtml = esc(ns.cue || '');
   }
-  if (g.awaiting_plan) {
-    return `<section class="goal awaiting" aria-label="Awaiting plan">
-        <div class="goal-head"><h3>Handoff · <code>/goal</code></h3><span class="chip">AWAITING PLAN</span></div>
-        <p class="goal-cue">Record <code>## Plan</code> before handing off <code>/goal</code>. Run the <code>awr-plan</code> skill or <code>node .harness/bin/harness.mjs plan ${esc(it.id)} --plan-file &lt;file&gt;</code>.</p>
-      </section>`;
-  }
-  const cue = g.blocked
-    ? `<p class="goal-cue"><strong>Blocked.</strong> Waiting on human approval of ${g.pending.length ? g.pending.map((p) => `${idLink(p.id)} (${esc(p.status)})`).join(' ') : 'a pending decision'}. Approve it before handing this off.</p>`
-    : g.done ? '<p class="goal-cue">Already done. Nothing to hand off.</p>'
-    : (g.completion_waiting_on || []).length
-      ? `<p class="goal-cue"><strong>Claimable, but completion waits</strong> on ${g.completion_waiting_on.map((p) => `${idLink(p.id)} (${esc(p.status)})`).join(' ')}. Approve or deprecate before the agent finishes.</p>`
-      : '<p class="goal-cue">Ready to hand off. Paste this into a new agent session.</p>';
-  return `<section class="goal ${g.blocked ? 'blocked' : g.done ? 'done' : 'ready'}" aria-label="Agent handoff">
-      <div class="goal-head"><h3>Handoff · <code>/goal</code></h3><button type="button" class="solid" data-copy="goal">Copy</button></div>
-      ${cue}
-      <pre id="goal-text" tabindex="0">${esc(g.prompt)}</pre>
+
+  const copyPayload = ns.copyable ? (ns.prompt ?? ns.command ?? g.prompt ?? '') : '';
+  const copyLabel = ns.kind === 'plan' ? 'Copied /awr-plan command'
+    : ns.kind === 'daily' ? 'Copied /awr-daily command'
+    : 'Copied /goal prompt';
+  const copyBtn = ns.copyable ? `<button type="button" class="solid" data-copy="goal" data-copy-label="${esc(copyLabel)}">Copy</button>` : '';
+  const preCls = ns.kind === 'plan' || ns.kind === 'daily' ? ' class="goal-cmd"' : '';
+  const bodyHtml = ns.copyable ? `<pre id="goal-text"${preCls} tabindex="0">${esc(copyPayload)}</pre>` : '';
+
+  return `<section class="goal ${cls}" aria-label="${aria}">
+      <div class="goal-head"><div class="goal-title"><h3>${heading}</h3>${chipHtml}</div>${copyBtn}</div>
+      <p class="goal-cue">${cueHtml}</p>
+      ${bodyHtml}
     </section>`;
 }
 
@@ -376,10 +392,12 @@ function route() {
 /* ---------- events ---------- */
 document.addEventListener('click', async (ev) => {
   const t = ev.target;
-  if (t.closest('button[data-copy="goal"]')) {
+  const copyBtn = t.closest('button[data-copy="goal"]');
+  if (copyBtn) {
     ev.preventDefault();
     const ok = await copyText($('#goal-text')?.textContent || '');
-    toast(ok ? 'Copied /goal prompt' : 'Copy failed: select the text and copy it manually', ok ? 'ok' : 'err');
+    const msg = copyBtn.dataset.copyLabel || 'Copied next step';
+    toast(ok ? msg : 'Copy failed: select the text and copy it manually', ok ? 'ok' : 'err');
     return;
   }
   const btn = t.closest('button[data-act]');

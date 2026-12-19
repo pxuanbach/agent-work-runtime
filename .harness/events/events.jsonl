@@ -2,3 +2,9 @@
 {"ts":"2026-12-15T09:00:00+07:00","type":"decision.created","id":"D-0002","title":"How agents read decisions","actor":"reindex","session":"","data":{}}
 {"ts":"2026-12-15T02:00:34+07:00","type":"decision.approved","id":"D-0001","title":"How tasks are managed","actor":"web","session":"","data":{}}
 {"ts":"2026-12-15T02:00:35+07:00","type":"decision.approved","id":"D-0002","title":"How decisions are managed","actor":"web","session":"","data":{}}
+{"ts":"2026-12-18T23:41:58+07:00","type":"task.created","id":"T-0001","title":"Nghiên cứu kiến trúc google-research/harness2 và đối chiếu với AWR","actor":"cli","session":"","data":{"cadence":"one-time"}}
+{"ts":"2026-12-19T02:09:44+07:00","type":"task.planned","id":"T-0001","title":"Nghiên cứu kiến trúc google-research/harness2 và đối chiếu với AWR","actor":"cli","session":"awr-plan","data":{}}
+{"ts":"2026-12-19T02:37:05+07:00","type":"task.planned","id":"T-0001","title":"Nghiên cứu kiến trúc google-research/harness2 và đối chiếu với AWR","actor":"cli","session":"awr-plan","data":{}}
+{"ts":"2026-12-19T02:44:34+07:00","type":"decision.created","id":"D-0003","title":"Write harness records and outputs in English","actor":"human","session":"interactive","data":{"task":"T-0001","status":"approved","human_confirmed":true}}
+{"ts":"2026-12-19T02:44:34+07:00","type":"decision.approved","id":"D-0003","title":"Write harness records and outputs in English","actor":"human","session":"interactive","data":{"task":"T-0001","human_confirmed":true}}
+{"ts":"2026-12-20T00:57:18+07:00","type":"decision.approved","id":"D-0001","title":"How tasks are managed","actor":"web","session":"","data":{}}

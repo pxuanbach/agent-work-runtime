@@ -9,8 +9,9 @@ import { reindex } from './wiki.mjs';
 import { rootDir, safeWrite } from './paths.mjs';
 import {
   specHash, baseSpecHash, planCheck, evidenceCheck, dailyEvidenceCheck,
-  appendToBody, setPlanInBody, defaultTaskBody, validateBaseThreeSections, validateSectionOrder,
+  appendToBody, setPlanInBody, defaultTaskBody, validateBaseThreeSections, validateSectionOrder, setDecisionsAppliedInBody,
 } from './sections.mjs';
+import { requireConsult, consultStatus, planHeader, stripPlanHeader, appliedSection, appliedData } from './consult.mjs';
 
 export const EXIT = { OK: 0, INVALID: 1, USAGE: 2, GATE: 3, NOT_FOUND: 4 };
 
@@ -50,6 +51,8 @@ export function createTask({ title, summary, cadence = 'one-time', body = '', ta
     if (!ordChk.ok) throw usage(ordChk.errors.join('; '));
   }
   const state = loadAll(root);
+  // Agents (CLI) must declare the decisions they apply before creating a task. The web UI is a human path.
+  if (actor !== 'web') requireConsult(state, { session, purpose: 'create' }, root);
   const refs = [...toList(links), ...toList(depends_on)];
   for (const r of refs) if (!state.byId.has(r)) throw notFound(`linked id ${r} does not exist`);
   // A deprecated decision can never be approved, so (like `deprecate` does) keep it as history in
@@ -83,10 +86,14 @@ export function planTask(id, { text, session = '', actor = 'cli' } = {}, root = 
   if (cad === 'daily') throw gate(`${id} is a daily task; ## Plan is only allowed on one-time tasks`);
   if (t.status === 'done') throw gate(`${id} is already done`);
   if (t.status === 'in_progress') throw gate(`${id} is already in_progress; ## Plan can only be written or updated before claim`);
+  const agentText = stripPlanHeader(text);
+  const cg = requireConsult(state, { session, task: t, purpose: 'plan' }, root);
   const beforeBase = baseSpecHash(t._body);
-  const nextBody = setPlanInBody(t._body, text);
+  let nextBody = setPlanInBody(t._body, agentText);
   const chk = planCheck(nextBody);
   if (!chk.ok) throw usage(chk.reason);
+  // The plan states the decisions applied, taken from the planning session's own declaration.
+  if (cg.decl) nextBody = setPlanInBody(t._body, `${planHeader(cg.decl, state)}\n\n${agentText.trim()}`);
   if (baseSpecHash(nextBody) !== beforeBase) {
     throw gate(`${id} base sections (## Context, ## Task, ## Expected Output) must remain unchanged when setting ## Plan`);
   }
@@ -94,9 +101,9 @@ export function planTask(id, { text, session = '', actor = 'cli' } = {}, root = 
   t._body = nextBody;
   t.updated_at = ts;
   saveItem(t, root);
-  appendEvent({ type: 'task.planned', id, title: t.title, actor, session }, root);
+  appendEvent({ type: 'task.planned', id, title: t.title, actor, session, ...(cg.decl ? { data: { decisions_applied: appliedData(cg.decl) } } : {}) }, root);
   finish(root);
-  return { id, status: t.status, cadence: cad, planned: true, file: t._rel };
+  return { id, status: t.status, cadence: cad, planned: true, file: t._rel, ...(cg.decl ? { decisions_applied: appliedData(cg.decl).decisions } : {}) };
 }
 
 export function claim(id, { session, actor = 'cli' } = {}, root = rootDir()) {
@@ -104,21 +111,28 @@ export function claim(id, { session, actor = 'cli' } = {}, root = rootDir()) {
   const state = loadAll(root);
   const t = getItem(state, id, 'task');
   if (t.status === 'in_progress') {
-    if (t.session_id === session) return { id, status: t.status, resumed: true };
+    if (t.session_id === session) {
+      const st = consultStatus(state, { session, task: t }, root);
+      return { id, status: t.status, resumed: true, ...(st.status !== 'ok' ? { warnings: [...st.reasons.map((r) => `warning: ${r}`), `Fix: ${st.fix}`] } : {}) };
+    }
     throw gate(`${id} is already in_progress under session "${t.session_id}"`);
   }
   if (t.status !== 'todo') throw gate(`${id} is ${t.status}; only todo tasks can be claimed`);
   const blockers = toList(t.depends_on).map((d) => state.byId.get(d)).filter((d) => d && d.type === 'decision' && d.status !== 'approved');
   if (blockers.length) throw gate(`${id} depends on unapproved decision(s): ${blockers.map((d) => `${d.id} (${d.status})`).join(', ')}`);
+  const cg = requireConsult(state, { session, task: t, purpose: 'claim' }, root);
   const ts = nowIso();
   Object.assign(t, { status: 'in_progress', session_id: session, claimed_by: actor, claimed_at: ts, updated_at: ts, spec_sha256: specHash(t._body) });
   saveItem(t, root);
   appendEvent({ type: 'task.claimed', id, title: t.title, actor, session }, root);
   finish(root);
-  return { id, status: 'in_progress', session };
+  return { id, status: 'in_progress', session, ...(cg.warnings.length ? { warnings: cg.warnings } : {}) };
 }
 
-export function proposeDecision({ task, title, summary, body = '', tags = [], session = '', actor = 'cli' }, root = rootDir()) {
+export function proposeDecision({ task, title, summary, body = '', tags = [], session = '', actor = 'cli', approved = false, humanConfirmed = false }, root = rootDir()) {
+  if (approved || humanConfirmed) {
+    throw gate('decisions created via CLI always start in review; only a human may approve them in the web control plane (node .harness/server.mjs)');
+  }
   if (!task) throw usage('--task <T-id> is required');
   if (!title || !String(title).trim()) throw usage('--title is required');
   if (!summary || !String(summary).trim()) throw usage('--summary is required');
@@ -200,6 +214,9 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
   if (pending.length) throw gate(`${id} cannot be completed: decision(s) not approved: ${pending.map((d) => `${d.id} (${d.status})`).join(', ')}`);
   if (t.status !== 'in_progress') throw gate(`${id} is ${t.status}; only in_progress tasks can be completed`);
   if (session && t.session_id && t.session_id !== session) throw gate(`${id} is held by session "${t.session_id}"`);
+  // The agent must have declared the decisions it applied, and none may have changed since (blocks here, only warns while working).
+  const cg = requireConsult(state, { session, task: t, purpose: 'complete' }, root);
+  const applied = cg.decl ? appliedData(cg.decl) : null;
   const v = validate(root, state);
   if (!v.ok) throw new HarnessError(EXIT.INVALID, 'validate failed; fix errors before completing', v.errors);
   if (t.spec_sha256 && specHash(t._body) !== t.spec_sha256) {
@@ -213,6 +230,11 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
     const ev = dailyEvidenceCheck(t._body, t._dir, today);
     if (!ev.ok) throw gate(`${id} cannot be completed: ${ev.reason}. Record proof with: append ${id} --evidence-file <file> --session <name>`);
     const runDate = localYmd(new Date(ts));
+    if (cg.decl) {
+      const runFile = path.join(t._dir, 'runs', `${today}.md`);
+      const prev = fs.existsSync(runFile) ? fs.readFileSync(runFile, 'utf8').replace(/\s+$/, '') + '\n\n' : `# ${id} daily run (${today})\n\n`;
+      safeWrite(runFile, `${prev}## Decisions Applied\n\n${appliedSection(cg.decl, state)}\n`, root);
+    }
     t.status = 'todo';
     t.last_run_at = ts;
     t.updated_at = ts;
@@ -221,20 +243,21 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
     delete t.claimed_at;
     delete t.spec_sha256;
     saveItem(t, root);
-    appendEvent({ type: 'task.daily_completed', id, title: t.title, actor, session: sess, data: { run_date: runDate, last_run_at: ts } }, root);
+    appendEvent({ type: 'task.daily_completed', id, title: t.title, actor, session: sess, data: { run_date: runDate, last_run_at: ts, ...(applied ? { decisions_applied: applied } : {}) } }, root);
     finish(root);
-    return { id, status: 'todo', cadence: 'daily', last_run_at: ts, run_date: runDate };
+    return { id, status: 'todo', cadence: 'daily', last_run_at: ts, run_date: runDate, ...(applied ? { decisions_applied: applied.decisions } : {}) };
   }
 
   const pl = planCheck(t._body);
   if (!pl.ok) throw gate(`${id} cannot be completed: ${pl.reason}. Record a plan before claiming with: plan ${id} --plan-file <file>`);
   const ev = evidenceCheck(t._body, t._dir);
   if (!ev.ok) throw gate(`${id} cannot be completed: ${ev.reason}. Record proof with: append ${id} --evidence-file <file> --session <name>`);
+  if (cg.decl) t._body = setDecisionsAppliedInBody(t._body, appliedSection(cg.decl, state));
   Object.assign(t, { status: 'done', completed_at: ts, updated_at: ts });
   saveItem(t, root);
-  appendEvent({ type: 'task.completed', id, title: t.title, actor, session: sess }, root);
+  appendEvent({ type: 'task.completed', id, title: t.title, actor, session: sess, ...(applied ? { data: { decisions_applied: applied } } : {}) }, root);
   finish(root);
-  return { id, status: 'done', cadence };
+  return { id, status: 'done', cadence, ...(applied ? { decisions_applied: applied.decisions } : {}) };
 }
 
 export function appendSection(id, { kind, text }, { session = '' } = {}, root = rootDir()) {
@@ -245,6 +268,9 @@ export function appendSection(id, { kind, text }, { session = '' } = {}, root = 
   if (t.status !== 'in_progress') throw gate(`${id} is ${t.status}; only in_progress tasks can be appended to`);
   if (session && t.session_id && t.session_id !== session) throw gate(`${id} is held by session "${t.session_id}"`);
   const ts = nowIso();
+  const st = consultStatus(state, { session: session || t.session_id || '', task: t }, root);
+  const warnings = st.status !== 'ok' ? [...st.reasons.map((r) => `warning: ${r}`), `Fix before complete: ${st.fix}`] : [];
+  const warn = warnings.length ? { warnings } : {};
   if (kind === 'evidence' && taskCadence(t) === 'daily') {
     const today = localYmd();
     const runFile = path.join(t._dir, 'runs', `${today}.md`);
@@ -255,13 +281,13 @@ export function appendSection(id, { kind, text }, { session = '' } = {}, root = 
     t.updated_at = ts;
     saveItem(t, root);
     finish(root);
-    return { id, appended: 'Evidence', file: relRun, run_date: today };
+    return { id, appended: 'Evidence', file: relRun, run_date: today, ...warn };
   }
   t._body = appendToBody(t._body, kind, text);
   t.updated_at = ts;
   saveItem(t, root);
   finish(root);
-  return { id, appended: kind === 'unplanned' ? 'Unplanned Work' : 'Evidence', file: t._rel };
+  return { id, appended: kind === 'unplanned' ? 'Unplanned Work' : 'Evidence', file: t._rel, ...warn };
 }
 
 export function readBody(item) {

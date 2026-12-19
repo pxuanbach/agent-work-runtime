@@ -7,6 +7,7 @@ export const BASE_SECTIONS = ['Context', 'Task', 'Expected Output'];
 export const PLAN = 'Plan';
 export const UNPLANNED = 'Unplanned Work';
 export const EVIDENCE = 'Evidence';
+export const DECISIONS_APPLIED = 'Decisions Applied';
 
 const norm = (s) => String(s || '').replace(/\r\n?/g, '\n');
 
@@ -53,7 +54,7 @@ function sectionContent(src, sec) {
 // Everything before Plan / Unplanned Work / Evidence: the base task specification.
 export function baseSpecPortion(body) {
   const src = norm(body);
-  const first = splitSections(src).find((s) => [PLAN, UNPLANNED, EVIDENCE].some((t) => t.toLowerCase() === s.title.toLowerCase()));
+  const first = splitSections(src).find((s) => [PLAN, UNPLANNED, DECISIONS_APPLIED, EVIDENCE].some((t) => t.toLowerCase() === s.title.toLowerCase()));
   return (first ? src.slice(0, first.start) : src).replace(/^\n+/, '').trimEnd();
 }
 
@@ -62,7 +63,7 @@ export const baseSpecHash = (body) => crypto.createHash('sha256').update(baseSpe
 // Everything before the first Unplanned Work / Evidence heading (includes ## Plan when present).
 export function specPortion(body) {
   const src = norm(body);
-  const first = splitSections(src).find((s) => [UNPLANNED, EVIDENCE].some((t) => t.toLowerCase() === s.title.toLowerCase()));
+  const first = splitSections(src).find((s) => [UNPLANNED, DECISIONS_APPLIED, EVIDENCE].some((t) => t.toLowerCase() === s.title.toLowerCase()));
   return (first ? src.slice(0, first.start) : src).replace(/^\n+/, '').trimEnd();
 }
 
@@ -185,7 +186,7 @@ export function dailyEvidenceCheck(body, dir, today) {
 // Validate that new task bodies contain ## Context, ## Task, ## Expected Output in order.
 export function validateBaseThreeSections(body) {
   const sections = splitSections(body);
-  const appendNames = new Set([PLAN, UNPLANNED, EVIDENCE].map((s) => s.toLowerCase()));
+  const appendNames = new Set([PLAN, UNPLANNED, DECISIONS_APPLIED, EVIDENCE].map((s) => s.toLowerCase()));
   const firstAppend = sections.findIndex((s) => appendNames.has(s.title.toLowerCase()));
   const baseLimit = firstAppend === -1 ? sections.length : firstAppend;
   const indices = BASE_SECTIONS.map((name) => sections.findIndex((s) => s.title.toLowerCase() === name.toLowerCase()));
@@ -212,24 +213,28 @@ export function validateSectionOrder(body, cadence = 'one-time') {
   const sections = splitSections(body);
   const errors = [];
   const countOf = (name) => sections.filter((s) => s.title.toLowerCase() === name.toLowerCase()).length;
-  for (const name of [PLAN, UNPLANNED, EVIDENCE]) {
+  for (const name of [PLAN, UNPLANNED, DECISIONS_APPLIED, EVIDENCE]) {
     if (countOf(name) > 1) errors.push(`duplicate "## ${name}" section`);
   }
   const planIdx = sections.findIndex((s) => s.title.toLowerCase() === PLAN.toLowerCase());
   const unpIdx = sections.findIndex((s) => s.title.toLowerCase() === UNPLANNED.toLowerCase());
   const evIdx = sections.findIndex((s) => s.title.toLowerCase() === EVIDENCE.toLowerCase());
+  const daIdx = sections.findIndex((s) => s.title.toLowerCase() === DECISIONS_APPLIED.toLowerCase());
 
   if (planIdx !== -1 && cadence === 'daily') errors.push('"## Plan" is only allowed on one-time tasks');
 
-  const appendIndices = [planIdx, unpIdx, evIdx].filter((i) => i !== -1);
+  const appendIndices = [planIdx, unpIdx, daIdx, evIdx].filter((i) => i !== -1);
   const minAppend = appendIndices.length ? Math.min(...appendIndices) : sections.length;
   for (let i = minAppend; i < sections.length; i++) {
     const low = sections[i].title.toLowerCase();
-    if (![PLAN, UNPLANNED, EVIDENCE].some((t) => t.toLowerCase() === low)) {
+    if (![PLAN, UNPLANNED, DECISIONS_APPLIED, EVIDENCE].some((t) => t.toLowerCase() === low)) {
       errors.push(`section "## ${sections[i].title}" must appear before ## Plan / ## Unplanned Work / ## Evidence`);
     }
   }
   if (planIdx !== -1 && unpIdx !== -1 && planIdx > unpIdx) errors.push('"## Plan" must appear before "## Unplanned Work"');
+  if (daIdx !== -1 && planIdx !== -1 && daIdx < planIdx) errors.push('"## Decisions Applied" must appear after "## Plan"');
+  if (daIdx !== -1 && unpIdx !== -1 && daIdx < unpIdx) errors.push('"## Decisions Applied" must appear after "## Unplanned Work"');
+  if (daIdx !== -1 && evIdx !== -1 && daIdx > evIdx) errors.push('"## Decisions Applied" must appear before "## Evidence"');
   if (planIdx !== -1 && evIdx !== -1 && planIdx > evIdx) errors.push('"## Plan" must appear before "## Evidence"');
   if (unpIdx !== -1 && evIdx !== -1 && unpIdx > evIdx) errors.push('"## Unplanned Work" must appear before "## Evidence"');
   if (evIdx !== -1 && evIdx !== sections.length - 1) errors.push('"## Evidence" must be the last section of the task body');
@@ -240,7 +245,7 @@ export function validateSectionOrder(body, cadence = 'one-time') {
 export function setPlanInBody(body, text) {
   const src = norm(body);
   const base = baseSpecPortion(src);
-  const tailSec = splitSections(src).find((s) => [UNPLANNED, EVIDENCE].some((t) => t.toLowerCase() === s.title.toLowerCase()));
+  const tailSec = splitSections(src).find((s) => [UNPLANNED, DECISIONS_APPLIED, EVIDENCE].some((t) => t.toLowerCase() === s.title.toLowerCase()));
   const tail = tailSec ? src.slice(tailSec.start).replace(/^\n+/, '').replace(/\s+$/, '') : '';
   const planBody = norm(text).trim();
   return `${base}\n\n## ${PLAN}\n\n${planBody}${tail ? `\n\n${tail}` : ''}\n`;
@@ -259,4 +264,20 @@ export function appendToBody(body, kind, text) {
     return `${src}\n\n## ${title}\n\n${add}\n`;
   }
   return sec ? `${src}\n\n${add}\n` : `${src}\n\n## ${title}\n\n${add}\n`;
+}
+
+// Insert (or replace) the harness-written "## Decisions Applied" section right before "## Evidence".
+export function setDecisionsAppliedInBody(body, text) {
+  const src = norm(body).replace(/\s+$/, '');
+  const block = `## ${DECISIONS_APPLIED}\n\n${norm(text).trim()}`;
+  const secs = splitSections(src);
+  const da = secs.find((s) => s.title.toLowerCase() === DECISIONS_APPLIED.toLowerCase());
+  const ev = secs.find((s) => s.title.toLowerCase() === EVIDENCE.toLowerCase());
+  const cut = (a, b) => `${src.slice(0, a).replace(/\s+$/, '')}\n\n`;
+  if (da) {
+    const tail = src.slice(da.end).replace(/^\n+/, '');
+    return `${cut(da.start)}${block}${tail ? `\n\n${tail}` : ''}\n`;
+  }
+  if (ev) return `${cut(ev.start)}${block}\n\n${src.slice(ev.start)}\n`;
+  return `${src}\n\n${block}\n`;
 }

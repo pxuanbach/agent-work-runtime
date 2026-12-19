@@ -113,7 +113,7 @@ export function renderMarkdown(src, opts = {}) {
     if ((m = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/))) {
       flushPara(); if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; }
       const done = m[1].toLowerCase() === 'x';
-      list.items.push(`<li class="check${done ? ' done' : ''}"><span class="box" aria-hidden="true">${done ? '✓' : ''}</span>${inl(m[2])}</li>`); continue;
+      list.items.push(`<li class="check${done ? ' done' : ''}"><span class="box" aria-hidden="true">${done ? '✓' : ''}</span><span class="check-text">${inl(m[2])}</span></li>`); continue;
     }
     if ((m = line.match(/^\s*[-*]\s+(.*)$/))) { flushPara(); if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; } list.items.push(`<li>${inl(m[1])}</li>`); continue; }
     if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { flushPara(); if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; } list.items.push(`<li>${inl(m[1])}</li>`); continue; }

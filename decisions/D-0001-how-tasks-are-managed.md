@@ -5,7 +5,7 @@ title: How tasks are managed
 status: approved
 summary: "Tasks come only from humans and move through todo, in_progress, blocked and done, only via CLI or control-plane actions. Each transition is gated and logged."
 created_at: 2026-12-15T09:00:00+07:00
-updated_at: 2026-12-15T02:00:34+07:00
+updated_at: 2026-12-20T00:57:18+07:00
 tags: [protocol, tasks]
 links: [D-0002]
 depends_on: []
@@ -55,7 +55,12 @@ Nothing else changes task status. Agents do not edit the `status` field by hand.
 - the task is `in_progress` and, if a session is given, held by that session;
 - every `depends_on` decision is `approved`;
 - no linked decision is still in `review`;
-- `validate` passes.
+- `validate` passes;
+- the task content before `## Unplanned Work` / `## Evidence` (including `## Plan`) is unchanged since `claim`;
+- a `one-time` task has a substantive `## Plan` and `## Evidence`, and a `daily` task has dated proof for today (`runs/YYYY-MM-DD.md` or a dated `## Evidence` entry);
+- the session has declared the approved decisions it applies with `consult`, and since then no chosen decision was edited (ignoring whitespace) or removed, and no new decision was approved. Decisions a human attached to the task must be in the declaration. Pre-work steps (`new-task`, `plan`, `claim`) need the declaration too, but only `complete` blocks on changes made after it. Without approved decisions in the workspace this check does not apply.
+
+On success `complete` records the decisions applied in the task (`## Decisions Applied`, or `runs/YYYY-MM-DD.md` for `daily` tasks) for the human reviewer.
 
 Otherwise the CLI refuses: exit 3 for a gate violation, exit 1 for a validation failure. The agent reads the message and fixes the cause. It does not work around the gate.
 
