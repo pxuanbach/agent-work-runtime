@@ -4,3 +4,4 @@ node_modules/
 .agents/settings.local.json
 .claude/settings.local.json
 tasks/T-0001/harness2/
+.commandcode
