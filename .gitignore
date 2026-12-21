@@ -3,3 +3,4 @@ node_modules/
 .temp/
 .agents/settings.local.json
 .claude/settings.local.json
+tasks/T-0001/harness2/

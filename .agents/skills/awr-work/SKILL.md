@@ -59,19 +59,19 @@ Run `show <T-ID> --json`. The declared decisions were printed by `consult`; re-r
 Follow the steps in `## Plan` and every decision you declared. What you produce (code, evidence, notes) must comply with them.
 
 If requirements are missing, progress stalls, or an `approved` decision conflicts with the task, do not guess and do not retry in a loop:
-1. Write options and your recommendation to a temporary file outside the repository.
+1. Pipe options and your recommendation via `stdin` (or write to a gitignored scratch file in `.temp/` as fallback):
 2. Run:
    ```sh
    node .harness/bin/harness.mjs propose-decision --task <T-ID> \
      --title "Short question" --summary "One-line question" \
-     --body-file <temp-decision-body.md> --session <session>
+     --body-file - --session <session>
    ```
-3. Delete the temporary file, then stop and report `D-xxxx` (or pick another ready task).
+3. Delete the scratch file if used, then stop and report `D-xxxx` (or pick another ready task).
 
 ### 5. Record evidence and complete
 1. Never rewrite `## Context`, `## Task`, `## Expected Output`, or `## Plan`.
-2. Record unexpected findings (if any) via `append <T-ID> --unplanned-file <file> --session <session>`.
-3. Record proof (commands run, observed output, changed files, optional images under `tasks/<T-ID>/assets/`) via `append <T-ID> --evidence-file <file> --session <session>`.
+2. Record unexpected findings (if any) via `append <T-ID> --unplanned-file - --session <session>` (passing UTF-8 text via `stdin`, or a `.temp/` scratch file as fallback).
+3. Record proof (commands run, observed output, changed files, optional images under `tasks/<T-ID>/assets/`) via `append <T-ID> --evidence-file - --session <session>` (via `stdin`, or a `.temp/` scratch file as fallback).
 4. Validate and complete:
    ```sh
    node .harness/bin/harness.mjs reindex

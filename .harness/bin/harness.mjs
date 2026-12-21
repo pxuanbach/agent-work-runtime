@@ -48,11 +48,12 @@ Maintenance
 Human-only (always rejected here; use the web control plane)
   approve <D-ID>, deprecate <D-ID>
 
+Pass - to any --*-file flag to read UTF-8 text from stdin.
 Session name may also come from the HARNESS_SESSION environment variable.
 
 Exit codes: 0 ok, 1 validation failed, 2 usage error, 3 gate violation, 4 not found/conflict`;
 
-const BOOL_FLAGS = new Set(['json', 'approved', 'human-confirmed', 'none']);
+const BOOL_FLAGS = new Set(['json', 'approved', 'human-confirmed', 'none', 'help']);
 
 function parseArgs(argv) {
   const pos = [], opts = {};
@@ -63,17 +64,26 @@ function parseArgs(argv) {
       if (eq > -1) { opts[a.slice(2, eq)] = a.slice(eq + 1); continue; }
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (BOOL_FLAGS.has(key) || next === undefined || next.startsWith('--')) opts[key] = true;
+      if (BOOL_FLAGS.has(key) || next === undefined) opts[key] = true;
       else { opts[key] = next; i++; }
     } else pos.push(a);
   }
   return { pos, opts };
 }
 
-function textFromOpt(opts, key, { required = true } = {}) {
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function textFromOpt(opts, key, { required = true } = {}) {
   const fileKey = `${key}-file`;
   if (opts[fileKey] !== undefined) {
     if (typeof opts[fileKey] !== 'string') throw new HarnessError(EXIT.USAGE, `--${fileKey} requires a path`);
+    if (opts[fileKey] === '-') {
+      try { return await readStdin(); } catch (e) { throw new HarnessError(EXIT.USAGE, `cannot read --${fileKey} from stdin: ${e.message}`); }
+    }
     try { return fs.readFileSync(opts[fileKey], 'utf8'); } catch (e) { throw new HarnessError(EXIT.USAGE, `cannot read --${fileKey}: ${e.message}`); }
   }
   if (opts[key] !== undefined) {
@@ -238,7 +248,7 @@ async function main() {
         title: opts.title,
         summary: opts.summary,
         cadence: typeof opts.cadence === 'string' ? opts.cadence : 'one-time',
-        body: textFromOpt(opts, 'body', { required: false }),
+        body: await textFromOpt(opts, 'body', { required: false }),
         tags: opts.tags,
         links: opts.links,
         depends_on: opts['depends-on'],
@@ -251,7 +261,7 @@ async function main() {
     case 'plan': {
       const id = pos[1];
       if (!id) throw new HarnessError(EXIT.USAGE, 'usage: plan <T-ID> (--plan T | --plan-file F) [--session S]');
-      const text = textFromOpt(opts, 'plan');
+      const text = await textFromOpt(opts, 'plan');
       const r = planTask(id, { text, session }, root);
       emit(r, `${id}: recorded ## Plan (${r.file})`);
       return EXIT.OK;
@@ -270,7 +280,7 @@ async function main() {
         task: opts.task,
         title: opts.title,
         summary: opts.summary,
-        body: textFromOpt(opts, 'body', { required: false }),
+        body: await textFromOpt(opts, 'body', { required: false }),
         tags: opts.tags,
         session,
         approved: opts.approved !== undefined,
@@ -294,7 +304,7 @@ async function main() {
       const pick = ['evidence', 'unplanned'].filter((k) => opts[k] !== undefined || opts[k + '-file'] !== undefined);
       if (pick.length !== 1) throw new HarnessError(EXIT.USAGE, 'give exactly one of --evidence, --evidence-file, --unplanned, --unplanned-file');
       const kind = pick[0];
-      const text = textFromOpt(opts, kind);
+      const text = await textFromOpt(opts, kind);
       const r = appendSection(id, { kind, text }, { session }, root);
       emit(r, warned(`${id}: appended ## ${r.appended} (${r.file})`, r)); return EXIT.OK;
     }

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Work Runtime · Control Plane</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="#/" aria-label="Work Runtime, board">
+      <span class="mark" aria-hidden="true"></span>
+      <b>Work Runtime</b>
+    </a>
+    <nav id="tabs" aria-label="Views">
+      <a href="#/" data-v="board">Board</a>
+      <a href="#/tasks" data-v="tasks">Tasks</a>
+      <a href="#/decisions" data-v="decisions">Decisions<span id="tab-badge" class="badge" hidden>0</span></a>
+      <a href="#/events" data-v="events">Events</a>
+      <a href="#/metrics" data-v="metrics">Metrics</a>
+    </nav>
+    <div class="bar-end">
+      <a id="needs" class="needs" href="#/decisions">Waiting for Approval <span class="n" id="needs-n">0</span></a>
+      <span id="validity" class="pill">checking…</span>
+      <button id="btn-reindex" class="ghost" type="button">Reindex</button>
+      <a class="btn solid" href="#/new">New task</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section id="view" aria-label="Work"></section>
+    <aside id="pass" aria-label="Selected item" aria-live="polite"><button id="pass-x" class="pass-x" type="button" aria-label="Close detail pane" title="Close detail pane">×</button><div id="pass-body"></div></aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

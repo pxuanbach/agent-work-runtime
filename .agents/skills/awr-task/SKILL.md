@@ -69,25 +69,25 @@ Draft the task body strictly with these three sections in order:
 Before saving any file:
 - Run the `.agents/skills/awr-humanizer/SKILL.md` editorial pass on the task `title`, `summary`, body (`## Context`, `## Task`, `## Expected Output`), and any decision prose.
 - Keep all CLI commands, flags, file paths, IDs, and checklist items untouched.
-- Write bodies to temporary files outside the repository and pass `--body-file` (avoids PowerShell quoting issues), then delete the temporary files.
+- Pipe bodies via `stdin` using `--body-file -` (avoids PowerShell quoting issues), or use a gitignored scratch file in `.temp/` as fallback and delete it after.
 
 ### 6. Register and validate
 1. Create the task:
-   `new-task --title "<imperative title>" --summary "<one line>" --cadence <one-time|daily> --tags a,b --depends-on <existing D-ids> --links <related ids> --body-file <task-body.md> --session <session>`
+   `new-task --title "<imperative title>" --summary "<one line>" --cadence <one-time|daily> --tags a,b --depends-on <existing D-ids> --links <related ids> --body-file - --session <session>`
 2. For each new decision, run immediately after:
-   `propose-decision --task <T-ID> --title "<question>" --summary "<one line>" --body-file <decision-body.md> --session <session>`
+   `propose-decision --task <T-ID> --title "<question>" --summary "<one line>" --body-file - --session <session>`
 3. Run `validate` (must exit `0`) and `show <T-ID>` to confirm final status (`todo` or `blocked`), `cadence`, `depends_on`, and `links`.
 
 ### 7. Propose candidate system decisions (review-only)
 After `<T-ID>` is created and validated:
 1. Propose 0–4 concise **system/harness decision candidates** (cross-task rules, architectural boundaries, or hard-to-reverse conventions surfaced while scoping `<T-ID>`), stating why each belongs in `decisions/` instead of staying a one-off task detail.
 2. If the human selects one or more candidates to create right now:
-   - Write each decision body (rationale, options/rule, consequences) to a temporary file outside the repository and run the `.agents/skills/awr-humanizer/SKILL.md` pass on its prose.
-   - Register each selected candidate in `review` status with:
+   - Run the `.agents/skills/awr-humanizer/SKILL.md` pass on each decision body (rationale, options/rule, consequences).
+   - Register each selected candidate in `review` status by piping its body via `stdin` (or using a gitignored scratch file in `.temp/` as fallback and deleting it after):
      ```sh
-     node .harness/bin/harness.mjs propose-decision --task <T-ID> --title "<decision title>" --summary "<one-line rule>" --body-file <temp-decision.md> --tags <tags> --session <session>
+     node .harness/bin/harness.mjs propose-decision --task <T-ID> --title "<decision title>" --summary "<one-line rule>" --body-file - --tags <tags> --session <session>
      ```
-   - Delete the temporary file(s), re-run `validate`, and confirm `<T-ID>` is now `blocked` with the new `review` `D-xxxx` in `depends_on`.
+   - Re-run `validate`, and confirm `<T-ID>` is now `blocked` with the new `review` `D-xxxx` in `depends_on`.
 3. Every new decision starts in `review`. When `<T-ID>` depends on an unapproved decision, the human must approve (or deprecate) it in `node .harness/server.mjs` before planning or execution starts.
 
 ### 8. Output status and stop

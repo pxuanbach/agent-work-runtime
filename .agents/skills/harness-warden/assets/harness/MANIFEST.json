@@ -1,0 +1,172 @@
+{
+  "generated_at": "2026-12-21T06:10:44.964Z",
+  "source_commit": "5abe926",
+  "source_dirty": true,
+  "harness_paths": [
+    ".harness/bin",
+    ".harness/lib",
+    ".harness/server.mjs",
+    ".harness/web",
+    ".harness/tests",
+    ".harness/wiki/SCHEMA.md",
+    ".harness/master-prompts",
+    "AGENTS.md",
+    "PROTOCOL.md",
+    "README.md",
+    ".agents/skills/awr-humanizer",
+    ".agents/skills/awr-task",
+    ".agents/skills/awr-plan",
+    ".agents/skills/awr-daily",
+    ".agents/skills/awr-work"
+  ],
+  "seed_decisions": [
+    "D-0001-how-tasks-are-managed.md",
+    "D-0002-how-decisions-are-managed.md"
+  ],
+  "files": [
+    {
+      "path": ".harness/bin/harness.mjs",
+      "sha256": "9cbdf9b51c80d95367a136f9782373012dd1279bc1f5979a62040be0cf5f2662"
+    },
+    {
+      "path": ".harness/lib/consult.mjs",
+      "sha256": "b1817355611aefdfb9c01497f6144d3ff0dfb5bf0d451a6fa933c1b539f7422f"
+    },
+    {
+      "path": ".harness/lib/events.mjs",
+      "sha256": "532539228f6cbfba8a8eddab303a2243437e77757360b397df5c01c98d6545f0"
+    },
+    {
+      "path": ".harness/lib/frontmatter.mjs",
+      "sha256": "e61a7ee200780922bbc03d8b7ac1c7a144c6bb277216d5853719c8c57e5be3c8"
+    },
+    {
+      "path": ".harness/lib/goal.mjs",
+      "sha256": "72989364f8c579278048df2c2e18f7b2ef564ee2521c3b4e9fd3bb7cf2da5c38"
+    },
+    {
+      "path": ".harness/lib/lifecycle.mjs",
+      "sha256": "281facc5a1ccc195fdf29dde4e2f12fe7df50742e8411393a33149a9616d5f32"
+    },
+    {
+      "path": ".harness/lib/metrics.mjs",
+      "sha256": "19168448a84ba17489409eeaa578e3bfdc4f06d483d2bc91b1f77934c4382514"
+    },
+    {
+      "path": ".harness/lib/paths.mjs",
+      "sha256": "62bdc1aadf77405c677409ae80f89d19466f619fceade747eb3e45a8a998c99d"
+    },
+    {
+      "path": ".harness/lib/sections.mjs",
+      "sha256": "ac24e409a53ef9817d1a2638631922f616ec58a26976b8f1637e2f0bb203d5a1"
+    },
+    {
+      "path": ".harness/lib/store.mjs",
+      "sha256": "03e880cb84af91ac1f354b8af3e564b042bb5a1297127939b179b5e91fb9b56a"
+    },
+    {
+      "path": ".harness/lib/validate.mjs",
+      "sha256": "d2d334097f0979031dfe5fc45c9d73a8b4e1689f96df9971d298691bb1509362"
+    },
+    {
+      "path": ".harness/lib/wiki.mjs",
+      "sha256": "174a92aaa30004e764f8b9f422f6fb1fe3aacd4953cc0b60dd89bc935944c1ec"
+    },
+    {
+      "path": ".harness/server.mjs",
+      "sha256": "63b69b1b428c286057b3977fc0d9d2c6794285062a8b0caadb8ff483436ad2e4"
+    },
+    {
+      "path": ".harness/web/app.js",
+      "sha256": "7136d98553c3da728d2c58f4661422d6ce532509f4ccccc5c4da6849bdb0382e"
+    },
+    {
+      "path": ".harness/web/index.html",
+      "sha256": "d08aac3cf834d80ad61f918a3018359d7822a1d23df8b1339777dadfbba081fe"
+    },
+    {
+      "path": ".harness/web/md.js",
+      "sha256": "35812bfdbb4eb0b60e63ea4d910f840ef2255a06f72d17dd049c2102ffcd8239"
+    },
+    {
+      "path": ".harness/web/style.css",
+      "sha256": "71210cb25dee8aa7658e698142c6a12b3e9f3f408984f4df262ef07639a664c9"
+    },
+    {
+      "path": ".harness/tests/harness.test.mjs",
+      "sha256": "707c2426ee6293d0ad8c5996b296da8bfcc502afb5a2912ac9533a2e650760ab"
+    },
+    {
+      "path": ".harness/wiki/SCHEMA.md",
+      "sha256": "745bc04c771c479cd51cd5137beb4da14943fab69c73c3e6fb625fbfe84381c6"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-001-agent-work-runtime.md",
+      "sha256": "85fdcec653ca93397303a56a668b36e6eb9ad3542f15d1912f8a637325a46e37"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-002-harness-task-skill-and-goal-handoff.md",
+      "sha256": "15362ae44d5d7983cd735904dc8ce1b9cf2b49d79ac306cbf4c5c5054c18e865"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-003-directory-per-task-and-evidence-gate.md",
+      "sha256": "88a8c7d4bf9d65a9bc1d4411c30d5f477e9a30602fe639f6ea361dcda3fe317a"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-004-task-cadence-planning-and-humanizer.md",
+      "sha256": "63174b51ef7d416631bd4292ceb3a88416f2387c5e43881404c8ea4a047f53a5"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-005-dashboard-next-step-command.md",
+      "sha256": "54764f082b3f9a1673759dba36dd762f92c8cfebb1791ab1a81bd2d491ed8ac0"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-006-post-task-approved-decisions-and-slim-goal.md",
+      "sha256": "2f185fc155201d78123a205fd5b2064f46389b96bf0d0b9478fccd76ecdcac2a"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-007-decision-consult-gate.md",
+      "sha256": "7cc09aaa0944a7c0798b36ed14ae03e9d5152e2ff30e8c63faf9abb2681be189"
+    },
+    {
+      "path": ".harness/master-prompts/PROMPT-008-stdin-file-flags-and-arg-parsing.md",
+      "sha256": "d9ff4777a83053b0fffe8b5e452ed9280e9cdeed130030e9f9f7339eb2c82366"
+    },
+    {
+      "path": ".harness/master-prompts/index.md",
+      "sha256": "d114508a78c9edfc7148fe705d2ee52f6275813c5add4dffa8b1584c54ca2803"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "8c6b9c6781d1f97e1913825d305edee96d772929372a5067639f544588189b91"
+    },
+    {
+      "path": "PROTOCOL.md",
+      "sha256": "7081d126b77f8b7e62c1cfec09ffee178cf7fbaf779f5fb46caa823b58c9ee43"
+    },
+    {
+      "path": "README.md",
+      "sha256": "7a0f7ea13c2e96f5b66c726f00f2f62023cef61feee64aedb22552d6cd71da62"
+    },
+    {
+      "path": ".agents/skills/awr-humanizer/SKILL.md",
+      "sha256": "c70107aa3185e239995c9ab56d8ae19a664a043c170692325017e9a98c64ae7e"
+    },
+    {
+      "path": ".agents/skills/awr-task/SKILL.md",
+      "sha256": "439a2cdf2d2f858e10be7339ddeba25179dd8f38accd92557e7494f5182a1135"
+    },
+    {
+      "path": ".agents/skills/awr-plan/SKILL.md",
+      "sha256": "f26d73c5a2d1e5f24bdb762e616f99b94e58f86a09920f3b884ad065bcaa2e03"
+    },
+    {
+      "path": ".agents/skills/awr-daily/SKILL.md",
+      "sha256": "a9feff6cc95089008c32156abb1f9540bf853e63fa2651a95d23db227c409988"
+    },
+    {
+      "path": ".agents/skills/awr-work/SKILL.md",
+      "sha256": "1340f9eee1b7dd4345dabba1e016c6777c1da22dff9799be3e90efb528eef54f"
+    }
+  ]
+}

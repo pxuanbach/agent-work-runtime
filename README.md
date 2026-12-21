@@ -49,7 +49,7 @@ node .harness/bin/harness.mjs <command> [options] [--json]
 | `metrics` | Completion counts, daily run counts, and decision counts |
 | `approve` / `deprecate` | Always refused (exit 3). Human-only actions in the web UI |
 
-The session name can also come from the `HARNESS_SESSION` environment variable.
+The session name can also come from the `HARNESS_SESSION` environment variable. Pass `-` to any `--*-file` flag (`--body-file`, `--plan-file`, `--evidence-file`, `--unplanned-file`) to read UTF-8 text from `stdin`.
 
 ### Exit codes
 
@@ -93,7 +93,7 @@ Both `validate` and `complete` exit 0.
 
 ```
 AGENTS.md, PROTOCOL.md, README.md   neutral agent boot instructions and docs
-.agents/skills/                     shared agent skills (awr-humanizer, awr-task, awr-plan, awr-daily, awr-work)
+.agents/skills/                     shared agent skills (awr-humanizer, awr-task, awr-plan, awr-daily, awr-work, harness-warden)
 .claude -> .agents                  symlink so agents share one skills folder
 tasks/<T-ID>/index.md               one directory per task (OKF), plus assets/ and runs/YYYY-MM-DD.md
 decisions/                          decision files (OKF)
@@ -124,5 +124,6 @@ Skills live in `.agents/skills/`:
 - `awr-plan`: inspects an unplanned `one-time` task, escalates blockers if needed, writes `## Plan` via `plan`, and unlocks `/goal`.
 - `awr-daily`: boots a session and runs all due `daily` tasks end-to-end with dated proof.
 - `awr-work`: executes a planned `one-time` task strictly following `## Plan` and approved decisions.
+- `harness-warden`: owns the harness itself. Every change to the CLI, core, server, web UI, tests, docs, or skills goes through it: it reviews the request against the architecture and invariants, implements, verifies, and refreshes its bundle. Its `scripts/init.mjs --target <dir>` installs AWR in another workspace, and `scripts/check.mjs` reports health and drift.
 
 `.claude` is a symlink to `.agents`, so agents reading either directory share the same skills. Recreate it after a fresh clone if your OS did not keep it: `mklink /D .claude .agents` (Windows, Developer Mode on or an elevated shell) or `ln -s .agents .claude` (macOS/Linux). Because the link covers the whole folder, a local `settings.local.json` inside it is git-ignored.

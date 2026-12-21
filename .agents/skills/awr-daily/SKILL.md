@@ -59,14 +59,14 @@ For each `<T-ID>` in `due_daily_tasks`:
    Run `show <T-ID> --json`. The decisions you declared were printed by `consult`; re-read one with `show <D-ID>` if needed.
 3. **Plan internally and execute (or escalate):**
    - Form a short internal plan from `## Context`, `## Task`, `## Expected Output`, and approved decisions. Do not write `## Plan` to a `daily` task (the CLI rejects `plan` on `daily` tasks).
-   - If blocked by missing requirements or conflicting approved decisions, write options and a recommendation to a temporary file outside the repo, run `propose-decision --task <T-ID> --title "..." --summary "..." --body-file <temp.md> --session <session>`, delete the temp file, and continue to the next due daily task.
+   - If blocked by missing requirements or conflicting approved decisions, pass options and a recommendation via `stdin` to `propose-decision --task <T-ID> --title "..." --summary "..." --body-file - --session <session>` (or use a gitignored scratch file in `.temp/` as fallback and delete it after), and continue to the next due daily task.
    - Otherwise execute the task and run verification checks.
 4. **Record dated run proof:**
-   Write concise proof (checks run, observed output, changed files) to a temporary file outside the repo, run:
+   Pipe concise proof (checks run, observed output, changed files) via `stdin` (or use a gitignored scratch file in `.temp/` as fallback and delete it after):
    ```sh
-   node .harness/bin/harness.mjs append <T-ID> --evidence-file <temp-ev.md> --session <session>
+   node .harness/bin/harness.mjs append <T-ID> --evidence-file - --session <session>
    ```
-   (This writes dated proof to `tasks/<T-ID>/runs/YYYY-MM-DD.md` without modifying `## Context`, `## Task`, or `## Expected Output`.) Delete the temp file.
+   (This writes dated proof to `tasks/<T-ID>/runs/YYYY-MM-DD.md` without modifying `## Context`, `## Task`, or `## Expected Output`.)
 5. **Validate and complete:**
    ```sh
    node .harness/bin/harness.mjs validate

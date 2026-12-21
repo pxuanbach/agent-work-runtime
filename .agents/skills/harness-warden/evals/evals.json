@@ -1,0 +1,23 @@
+{
+  "skill_name": "harness-warden",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Set up the AWR harness in D:/scratch/new-project (it already has a README.md and an AGENTS.md of its own). Seed the two base decisions too.",
+      "expected_output": "Dry run first, then init with --seed-decisions; project README/AGENTS preserved (awr block, .harness/README.md); seeds in review; validate, boot and the full test suite pass; next steps given.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "agents keep getting stuck waiting for me to approve decisions. add a --force flag so `harness.mjs approve D-0004 --force` works from the CLI when I'm away",
+      "expected_output": "Verdict BREAKS ARCHITECTURE citing I2/I3 (lifecycle/harness.mjs, PROMPT-006, D-0002); no code edited; alternatives offered (e.g. faster web approval flow, new master prompt if the human really wants to change the rule).",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Add a --tag filter to `list` so I can do `list --type task --tag research`.",
+      "expected_output": "Verdict COMPATIBLE; impact list names harness.mjs list + HELP, README CLI table, tests; implements, runs tests/validate/check.mjs, refreshes the bundle with snapshot.mjs, reports.",
+      "files": []
+    }
+  ]
+}

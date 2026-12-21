@@ -1,0 +1,129 @@
+# Workspace Work Runtime
+
+A local harness that lets any agent work in this repository across sessions without losing context and without acting on unapproved decisions.
+
+- **Knowledge:** `tasks/` and `decisions/`, stored as Markdown with OKF frontmatter.
+- **CLI:** deterministic state transitions, gates, and exit codes in `.harness/`.
+- **Rules:** [AGENTS.md](AGENTS.md) and [PROTOCOL.md](PROTOCOL.md).
+- **Control plane:** a local website where humans create tasks, approve decisions, inspect `/goal` handoffs, and view metrics.
+
+Requirements: Node.js 22 or later (tested on 24). No install step, no external dependencies, no database, no build.
+
+## Start the control plane
+
+```sh
+node .harness/server.mjs
+```
+
+Open <http://localhost:4317/>. Use `--port N` or the `HARNESS_PORT` variable to change the port. `node .harness/bin/harness.mjs serve` does the same.
+
+The web UI can:
+- create a new `one-time` or `daily` task using the three-section prompt (`## Context`, `## Task`, `## Expected Output`)
+- filter tasks by status (`todo` / `in_progress` / `blocked` / `done`) and cadence (`one-time` / `daily`), with `DAILY` and `DUE TODAY` / `DONE TODAY` chips
+- show a **Waiting for Approval** list with **Approve** / **Deprecate** buttons, plus approved and deprecated lists
+- show any item as rendered Markdown, with clickable `T-`/`D-` links, backlinks, and recent daily run logs
+- gate **Handoff · `/goal`** on `one-time` tasks (`Awaiting plan` until `## Plan` is recorded; copy-ready `/goal` once planned, or blocked cue if decisions await approval) and show daily status (`Due today` / `Completed today` / `Blocked`) on `daily` tasks
+- show one-time completions and daily runs per day, week, and month, plus decision counts by status
+
+## CLI
+
+```sh
+node .harness/bin/harness.mjs <command> [options] [--json]
+```
+
+| Command | What it does |
+|---|---|
+| `boot [--session S]` | Compact work state: approved decisions, in-progress, due daily today, ready one-time, and blocked tasks |
+| `list [--type task\|decision] [--status S] [--cadence one-time\|daily]` | Metadata-only listing |
+| `consult --session S [--task T-ID] (--decisions D-1,D-2 \| --none --reason R)` | Declare which approved decisions you apply (the first step of every `/awr-` skill). Prints their full text and records a `decisions.consulted` event. `new-task`, `plan`, and `claim` are refused without it; `complete` is refused if a declared decision changed since. `complete` writes `## Decisions Applied` for the reviewer |
+| `show <ID>` | Full file for one item |
+| `new-task --title T --summary S [--cadence one-time\|daily] [--tags a,b] [--links ..] [--depends-on ..] [--body B \| --body-file F]` | Create a task with `## Context`, `## Task`, `## Expected Output` (`blocked` if `--depends-on` has unapproved decisions) |
+| `plan <T-ID> (--plan T \| --plan-file F) [--session S]` | Write or update `## Plan` on a `one-time` task without modifying base sections (unlocks `/goal`) |
+| `goal <T-ID>` | Print the copy-ready `/goal` prompt (planned `one-time` tasks), `Awaiting plan`, or `daily` run status |
+| `claim <T-ID> --session S` (alias `start`) | `todo` -> `in_progress`, recording session, timestamp, and `spec_sha256` (includes `## Plan`) |
+| `propose-decision --task <T-ID> --title T --summary S [--body B \| --body-file F]` | New `review` decision, linked both ways; task -> `blocked` |
+| `append <T-ID> --evidence-file F \| --unplanned-file F` | Append `## Unplanned Work` / `## Evidence` (or dated `runs/YYYY-MM-DD.md` for `daily` tasks) |
+| `complete <T-ID> [--session S]` | `one-time`: `in_progress` -> `done` (needs `## Plan` + `## Evidence`); `daily`: updates `last_run_at`, clears lock, returns to `todo` |
+| `validate` | Check OKF fields, enums, section ordering, IDs, and cross-links |
+| `reindex` | Rebuild `.harness/wiki/index.md` and `log.md`, and add missing events |
+| `metrics` | Completion counts, daily run counts, and decision counts |
+| `approve` / `deprecate` | Always refused (exit 3). Human-only actions in the web UI |
+
+The session name can also come from the `HARNESS_SESSION` environment variable. Pass `-` to any `--*-file` flag (`--body-file`, `--plan-file`, `--evidence-file`, `--unplanned-file`) to read UTF-8 text from `stdin`.
+
+### Exit codes
+
+| Code | Meaning | Example |
+|---|---|---|
+| 0 | OK | `boot` |
+| 1 | Validation failed | `validate` with a missing `summary`; `complete` while validation fails |
+| 2 | Usage error | `claim` without `--session`; `new-task` missing required three-section headings |
+| 3 | Gate violation | `complete` without `## Plan` / `## Evidence`; `plan` on a `daily` task; any CLI `approve` |
+| 4 | Not found / conflict | `show T-9999` |
+
+## Starting state
+
+The repository ships with no tasks and no events. Tasks come from humans via the web UI (**New task**) or `new-task` (`awr-task`). Decisions appear when an agent or author calls `propose-decision`, and only humans approve them.
+
+## End-to-end walkthrough
+
+Works the same in PowerShell, cmd, and POSIX shells. Run one line at a time on a scratch copy or delete created files afterwards.
+
+```sh
+node .harness/bin/harness.mjs new-task --title "Export metrics as CSV" --summary "Print completions per day as CSV"
+node .harness/bin/harness.mjs goal T-0001
+node .harness/bin/harness.mjs plan T-0001 --plan "1. Format daily counts as CSV. 2. Add unit test."
+node .harness/bin/harness.mjs goal T-0001
+node .harness/bin/harness.mjs claim T-0001 --session demo
+node .harness/bin/harness.mjs propose-decision --task T-0001 --title "CSV columns" --summary "Which columns should the CSV contain?" --session demo
+node .harness/bin/harness.mjs complete T-0001 --session demo
+```
+
+The first `goal` reports `Awaiting plan`; after `plan`, `goal` emits the `/goal` prompt. `complete` exits 3 while `D-0001` is in `review`. Approve `D-0001` in the web UI under **Waiting for Approval**, then:
+
+```sh
+node .harness/bin/harness.mjs append T-0001 --evidence "Ran node --test: all passed" --session demo
+node .harness/bin/harness.mjs validate
+node .harness/bin/harness.mjs complete T-0001 --session demo
+```
+
+Both `validate` and `complete` exit 0.
+
+## Layout
+
+```
+AGENTS.md, PROTOCOL.md, README.md   neutral agent boot instructions and docs
+.agents/skills/                     shared agent skills (awr-humanizer, awr-task, awr-plan, awr-daily, awr-work, harness-warden)
+.claude -> .agents                  symlink so agents share one skills folder
+tasks/<T-ID>/index.md               one directory per task (OKF), plus assets/ and runs/YYYY-MM-DD.md
+decisions/                          decision files (OKF)
+.harness/
+  master-prompts/                   authoritative specification (read-only to all tooling)
+  bin/harness.mjs                   CLI
+  lib/                              shared core (parser, store, validate, lifecycle, goal, sections, wiki, events, metrics)
+  server.mjs                        local HTTP server (127.0.0.1 only)
+  web/                              vanilla HTML/CSS/JS control plane
+  wiki/                             index.md, log.md (generated) and SCHEMA.md
+  events/events.jsonl               append-only lifecycle event log
+  tests/                            node:test suite
+```
+
+## Tests
+
+```sh
+node --test ".harness/tests/*.test.mjs"
+```
+
+The tests run against temporary workspaces built by the tests themselves (via `HARNESS_ROOT`). They never read or modify `tasks/` and `decisions/`.
+
+## Shared skills and the `.claude` link
+
+Skills live in `.agents/skills/`:
+- `awr-humanizer`: strips AI prose habits without changing facts, paths, commands, IDs, or YAML.
+- `awr-task`: captures cadence (`one-time` or `daily`), authors the three-section task prompt, runs `awr-humanizer`, registers review decisions, validates, and stops.
+- `awr-plan`: inspects an unplanned `one-time` task, escalates blockers if needed, writes `## Plan` via `plan`, and unlocks `/goal`.
+- `awr-daily`: boots a session and runs all due `daily` tasks end-to-end with dated proof.
+- `awr-work`: executes a planned `one-time` task strictly following `## Plan` and approved decisions.
+- `harness-warden`: owns the harness itself. Every change to the CLI, core, server, web UI, tests, docs, or skills goes through it: it reviews the request against the architecture and invariants, implements, verifies, and refreshes its bundle. Its `scripts/init.mjs --target <dir>` installs AWR in another workspace, and `scripts/check.mjs` reports health and drift.
+
+`.claude` is a symlink to `.agents`, so agents reading either directory share the same skills. Recreate it after a fresh clone if your OS did not keep it: `mklink /D .claude .agents` (Windows, Developer Mode on or an elevated shell) or `ln -s .agents .claude` (macOS/Linux). Because the link covers the whole folder, a local `settings.local.json` inside it is git-ignored.

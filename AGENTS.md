@@ -18,14 +18,14 @@ node .harness/bin/harness.mjs <command> [--json]
 3. **Pick one task.**
    - If you have a task `in_progress` under your session name, resume it.
    - For **daily** work (`awr-daily`): check `due_daily_tasks` for today's local `YYYY-MM-DD` only (ignore missed past days and future days). If not run today, run as usual; if already run today (`completed_today_daily`), missing today's run proof (`has_run_proof: false`), or no daily tasks are due, report back to the user in the session instead of running.
-   - For **one-time** work (`awr-work`): select a planned task from `ready_tasks` (or an assigned `/goal` task). If a `one-time` task lacks `## Plan`, record it first via `awr-plan` (`plan <T-ID> --plan-file <file>`).
+   - For **one-time** work (`awr-work`): select a planned task from `ready_tasks` (or an assigned `/goal` task). If a `one-time` task lacks `## Plan`, record it first via `awr-plan` (`plan <T-ID> --plan-file -` via `stdin`, or `--plan-file <file>`).
    - Claim it with `claim <T-ID> --session <name>`. If nothing is due or ready, end the session.
 4. **Read narrowly.** Run `show <T-ID>` for your active task. The decisions you declared were printed by `consult`; use `show <D-ID>` to re-read one.
 5. **Work.** Follow the recorded `## Plan` (on `one-time` tasks) and approved decisions only. Ignore decisions in `review` or `deprecated`.
 6. **If blocked, unsure, or the work needs a rule no decision covers, escalate. Do not guess and do not retry in a loop.**
    `propose-decision --task <T-ID> --title "..." --summary "..." --body "..." --session <name>`
    This creates a `review` decision and marks your task `blocked`. Then move to another task, or end the session.
-7. **Finish.** Record proof with `append <T-ID> --evidence-file <file> --session <name>` (writes `## Evidence` for `one-time` tasks or `tasks/<T-ID>/runs/YYYY-MM-DD.md` for `daily` tasks; `--unplanned-file` for unexpected findings). Then run `validate`, then `complete <T-ID> --session <name>` (it records `## Decisions Applied` in the task for the human reviewer). A non-zero exit code means the gate refused: read the message and fix the cause.
+7. **Finish.** Record proof with `append <T-ID> --evidence-file - --session <name>` via `stdin` (or `--evidence-file <file>`; writes `## Evidence` for `one-time` tasks or `tasks/<T-ID>/runs/YYYY-MM-DD.md` for `daily` tasks; `--unplanned-file -` for unexpected findings). Then run `validate`, then `complete <T-ID> --session <name>` (it records `## Decisions Applied` in the task for the human reviewer). A non-zero exit code means the gate refused: read the message and fix the cause.
 
 ## Hard rules
 
@@ -37,6 +37,7 @@ node .harness/bin/harness.mjs <command> [--json]
 - Never hand-edit `.harness/wiki/index.md`, `.harness/wiki/log.md` or `.harness/events/events.jsonl`. They are maintained by the CLI.
 - Change task/decision status only through CLI commands, so events and the index stay in sync.
 - Harness artifacts & documents should be written in English.
+- Changes to the harness itself (`.harness/` code, server, web UI, tests, `AGENTS.md`, `PROTOCOL.md`, `README.md`, `SCHEMA.md`, the `awr-*` skills) go through the `harness-warden` skill (`.agents/skills/harness-warden/`). It reviews the request against the architecture and invariants before any edit, then implements, verifies and refreshes its install bundle. It is also how AWR is installed in a new workspace.
 
 ## Exit codes
 

@@ -17,20 +17,20 @@ Newly created tasks use three base sections in exact order: `## Context`, `## Ta
 
 ### One-time tasks (`cadence: one-time`)
 1. **Author (`awr-task`):** first runs `boot` and `consult` (Consult approved decisions), then creates `T-xxxx` with `## Context`, `## Task`, `## Expected Output`, applies the `awr-humanizer` editorial pass, registers any `review` decisions (including human-selected system decision candidates via `propose-decision`, which block `T-xxxx` until a human approves them in the web control plane), validates, and stops (`Awaiting plan` or `Blocked`).
-2. **Plan (`awr-plan`):** first runs `boot` and `consult --task <T-ID>` (Consult approved decisions), reads the unplanned `one-time` task, escalates blockers if needed, records `## Plan` via `plan <T-ID> --plan-file <file>` (the CLI writes `Decisions applied:` at the top of the plan from the declaration), validates, and stops. Recording `## Plan` unlocks `/goal`.
+2. **Plan (`awr-plan`):** first runs `boot` and `consult --task <T-ID>` (Consult approved decisions), reads the unplanned `one-time` task, escalates blockers if needed, records `## Plan` via `plan <T-ID> --plan-file -` from `stdin` (or a scratch file in `.temp/` as fallback; the CLI writes `Decisions applied:` at the top of the plan from the declaration), validates, and stops. Recording `## Plan` unlocks `/goal`.
 3. **Execute (`awr-work`):**
    1. **Consult approved decisions:** `boot --session <name> --json`, read the approved summaries, then `consult --session <name> --task <T-ID> --decisions <D-ids>` (or `--none --reason "..."`). Decisions attached to the task must be included.
    2. Resume your own `in_progress` task, or `claim` a planned task from `ready_tasks` (or the `/goal` target).
    3. `show <T-ID>`. The declared decisions were printed by `consult`.
    4. Implement `## Plan` and the declared decisions without altering `## Context`, `## Task`, `## Expected Output`, or `## Plan`.
-   5. Record unexpected findings with `append <T-ID> --unplanned-file <file> --session <name>` and proof with `append <T-ID> --evidence-file <file> --session <name>`. `append` warns if a declared decision changed.
+   5. Record unexpected findings with `append <T-ID> --unplanned-file - --session <name>` and proof with `append <T-ID> --evidence-file - --session <name>` via `stdin` (or a scratch file in `.temp/` as fallback). `append` warns if a declared decision changed.
    6. Run `validate`, then `complete <T-ID> --session <name>` (transitions to `done` and writes `## Decisions Applied`).
 
 ### Daily tasks (`cadence: daily`)
 A `daily` task is evaluated strictly for today's local calendar date (`YYYY-MM-DD`), without backfilling missed earlier days or acting on future dates. It is due when `status` is `todo`, every `depends_on` decision is `approved`, and `last_run_at` is missing or falls on an earlier local calendar date (`YYYY-MM-DD`) than today.
 
 1. **Consult approved decisions:** `boot --session <name> --json`, read the approved summaries, and `consult --session <name> --task <T-ID> ...` for each task you will run. Then check `due_daily_tasks` and `completed_today_daily`. If a task already ran today (`completed_today_daily`), lacks today's run proof (`has_run_proof: false`), or no daily tasks are due (`due_daily_tasks` empty), report that status to the user in the agent session instead of running.
-2. For each due daily task, `awr-daily` declares its decisions, claims it, plans internally, executes without asking follow-up questions in chat (or calls `propose-decision` and moves on if blocked), records dated proof (`append <T-ID> --evidence-file <file> --session <name>`, writing `tasks/<T-ID>/runs/YYYY-MM-DD.md`), runs `validate`, and runs `complete <T-ID> --session <name>`.
+2. For each due daily task, `awr-daily` declares its decisions, claims it, plans internally, executes without asking follow-up questions in chat (or calls `propose-decision` and moves on if blocked), records dated proof (`append <T-ID> --evidence-file - --session <name>` via `stdin`, or a scratch file in `.temp/`, writing `tasks/<T-ID>/runs/YYYY-MM-DD.md`), runs `validate`, and runs `complete <T-ID> --session <name>`.
 3. Completing a `daily` run writes `## Decisions Applied` into `runs/YYYY-MM-DD.md`, updates `last_run_at`, appends `task.daily_completed`, clears the session lock, and returns the task to `todo`.
 
 ## 3. Compliance
@@ -55,8 +55,9 @@ When information is missing, a choice is needed, or progress stalls:
    ```sh
    node .harness/bin/harness.mjs propose-decision --task <T-ID> \
      --title "Short question" --summary "The question, in one line" \
-     --body-file <temp.md> --session <name>
+     --body-file - --session <name>
    ```
+   (Pass `-` to any `--*-file` flag to read UTF-8 text from `stdin`, or use a scratch file in `.temp/`.)
    This creates `D-xxxx` with status `review`, links it to the task both ways, adds it to the task's `depends_on`, and sets the task to `blocked`.
 3. Move to another available task, or end the session if none remain.
 
@@ -101,3 +102,14 @@ Each lifecycle transition appends one line to `.harness/events/events.jsonl`:
 `decisions.consulted` is the declaration: session, optional task, chosen decisions with content hashes, the approved set at that moment, and the reason when none applies. `task.planned`, `task.completed` and `task.daily_completed` carry `decisions_applied`.
 
 `reindex` also adds any missing events for files edited by hand. Metrics are computed from this log.
+
+## 8. Changing and installing the harness
+
+The harness (`.harness/` code, server, web UI, tests, `AGENTS.md`, this file, `README.md`, `SCHEMA.md`, the `awr-*` skills) is changed only through the `harness-warden` skill. Harness maintenance is not task work: it does not go through `tasks/`, but approved decisions still bind it.
+
+1. **Review first.** Map the request to components, check it against the invariants in `.agents/skills/harness-warden/references/architecture.md`, the master prompts, and the approved decisions, and give a verdict (`COMPATIBLE`, `COMPATIBLE WITH ADJUSTMENTS`, `BREAKS ARCHITECTURE`) before any edit. A change that breaks an invariant waits for the human: a new master prompt or a changed decision.
+2. **Change together.** Code, docs, skills, and tests that describe the same behavior change in one pass.
+3. **Verify.** The test suite, `validate`, and `scripts/check.mjs` all pass.
+4. **Refresh the bundle.** `scripts/snapshot.mjs` copies the verified harness into the skill, so `scripts/init.mjs` installs the current version in other workspaces.
+
+To install AWR in another workspace, run `node .agents/skills/harness-warden/scripts/init.mjs --target <dir>` (add `--seed-decisions` to add D-0001/D-0002 in `review`).

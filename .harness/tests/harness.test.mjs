@@ -484,8 +484,8 @@ test('GET /api/item returns a goal for tasks only, gates on ## Plan, and ships t
   }
 });
 
-test('all five shared skills live in .agents/skills and .claude resolves to .agents', (t) => {
-  const requiredSkills = ['awr-humanizer', 'awr-task', 'awr-plan', 'awr-daily', 'awr-work'];
+test('all shared skills live in .agents/skills and .claude resolves to .agents', (t) => {
+  const requiredSkills = ['awr-humanizer', 'awr-task', 'awr-plan', 'awr-daily', 'awr-work', 'harness-warden'];
   for (const name of requiredSkills) {
     const skill = path.join(REPO, '.agents', 'skills', name, 'SKILL.md');
     assert.ok(fs.existsSync(skill), `missing .agents/skills/${name}/SKILL.md`);
@@ -1430,4 +1430,83 @@ test('PROMPT-007: the goal handoff and awaiting-plan cues name the consult step 
   const help = cliRaw(root, 'help').json.help;
   assert.match(help, /complete <T-ID> --session S/);
   assert.match(help, /needs a consult declaration/);
+});
+
+function cliStdin(root, input, ...args) {
+  const r = spawnSync(process.execPath, [CLI, ...args, '--json'], {
+    env: { ...process.env, HARNESS_ROOT: root, HARNESS_SESSION: '' },
+    encoding: 'utf8',
+    input,
+  });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch { /* not json */ }
+  return { code: r.status, json, stdout: r.stdout, stderr: r.stderr };
+}
+
+test('PROMPT-008: *-file - reads UTF-8 stdin for new-task, propose-decision, plan, and append', () => {
+  const root = workspace();
+  assert.equal(cliRaw(root, 'consult', '--session', 's1', '--decisions', 'D-0001').code, 0);
+
+  const taskBody = '## Context\n\n---\nUTF-8 context: café, "quotes", `ticks`.\n\n## Task\n\nExecute via stdin.\n\n## Expected Output\n\n- [ ] Stdin body saved.\n';
+  const created = cliStdin(root, taskBody, 'new-task', '--title', 'Stdin task', '--summary', 'Via stdin', '--body-file', '-', '--session', 's1');
+  assert.equal(created.code, 0, created.stdout + created.stderr);
+  const tid = created.json.id;
+  assert.match(fs.readFileSync(fileOf(root, tid), 'utf8'), /UTF-8 context: café, "quotes", `ticks`\./);
+
+  assert.equal(cliRaw(root, 'consult', '--session', 's1', '--task', tid, '--decisions', 'D-0001').code, 0);
+  const planText = '---\n1. First step with `backticks`.\n2. Second step — verify UTF-8.\n';
+  const planned = cliStdin(root, planText, 'plan', tid, '--plan-file', '-', '--session', 's1');
+  assert.equal(planned.code, 0, planned.stdout + planned.stderr);
+  assert.match(bodyOf(root, tid), /## Plan[\s\S]*2\. Second step — verify UTF-8\./);
+
+  assert.equal(cliRaw(root, 'claim', tid, '--session', 's1').code, 0);
+
+  const unplannedText = '---\nFound extra edge case with "quotes".\n';
+  const unp = cliStdin(root, unplannedText, 'append', tid, '--unplanned-file', '-', '--session', 's1');
+  assert.equal(unp.code, 0, unp.stdout + unp.stderr);
+  assert.match(bodyOf(root, tid), /## Unplanned Work[\s\S]*Found extra edge case with "quotes"\./);
+
+  const emptyEv = cliStdin(root, '   \n', 'append', tid, '--evidence-file', '-', '--session', 's1');
+  assert.equal(emptyEv.code, 2);
+
+  const evText = '---\nRan `node --test` -> 51 passed.\n';
+  const ev = cliStdin(root, evText, 'append', tid, '--evidence-file', '-', '--session', 's1');
+  assert.equal(ev.code, 0, ev.stdout + ev.stderr);
+  assert.match(bodyOf(root, tid), /## Evidence[\s\S]*Ran `node --test` -> 51 passed\./);
+
+  const decBody = '---\nOption A: use stdin.\nOption B: use scratch file.\n';
+  const dec = cliStdin(root, decBody, 'propose-decision', '--task', tid, '--title', 'Stdin decision', '--summary', 'Pick input mode', '--body-file', '-', '--session', 's1');
+  assert.equal(dec.code, 0, dec.stdout + dec.stderr);
+  assert.match(fs.readFileSync(fileOf(root, dec.json.decision), 'utf8'), /Option A: use stdin\./);
+});
+
+test('PROMPT-008: inline flags accept values starting with --', () => {
+  const root = workspace();
+  const c = cliRaw(root, 'consult', '--session', 's2', '--none', '--reason', '--not applicable here');
+  assert.equal(c.code, 0, c.stdout + c.stderr);
+  assert.equal(c.json.reason, '--not applicable here');
+
+  const created = cliRaw(root, 'new-task', '--title', '--dashed title', '--summary', '---', '--body', '---\n## Context\n\nDash context.\n\n## Task\n\nDash task.\n\n## Expected Output\n\n- [ ] Dash output.\n', '--session', 's2');
+  assert.equal(created.code, 0, created.stdout + created.stderr);
+  const tid = created.json.id;
+  const shown = cliRaw(root, 'show', tid).json;
+  assert.equal(shown.title, '--dashed title');
+  assert.equal(shown.summary, '---');
+
+  assert.equal(cliRaw(root, 'consult', '--session', 's2', '--task', tid, '--decisions', 'D-0001').code, 0);
+  const planned = cliRaw(root, 'plan', tid, '--plan', '--step 1\n--step 2', '--session', 's2');
+  assert.equal(planned.code, 0, planned.stdout + planned.stderr);
+  assert.match(bodyOf(root, tid), /## Plan[\s\S]*--step 1[\s\S]*--step 2/);
+
+  assert.equal(cliRaw(root, 'claim', tid, '--session', 's2').code, 0);
+  const appended = cliRaw(root, 'append', tid, '--evidence', '---\n## Result\n- verified', '--session', 's2');
+  assert.equal(appended.code, 0, appended.stdout + appended.stderr);
+  assert.match(bodyOf(root, tid), /## Evidence[\s\S]*---[\s\S]*## Result/);
+
+  // Trailing value flag without a value still fails with usage error (exit 2).
+  const missingVal = spawnSync(process.execPath, [CLI, 'append', tid, '--evidence'], {
+    env: { ...process.env, HARNESS_ROOT: root, HARNESS_SESSION: '' },
+    encoding: 'utf8',
+  });
+  assert.equal(missingVal.status, 2);
 });

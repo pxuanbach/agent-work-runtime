@@ -41,18 +41,18 @@ Start up and review the approved decisions before anything else, so the todo lis
 
 ### 3. Escalate blockers before planning
 If requirements are ambiguous, an `approved` decision conflicts with the task, or an unapproved technical choice is required:
-1. Write options and your recommendation to a temporary file outside the repository.
-2. Run `propose-decision --task <T-ID> --title "<question>" --summary "<one line>" --body-file <temp.md> --session <session>`.
-3. Delete the temporary file and **stop** (the task is now `blocked` until a human approves the decision in `node .harness/server.mjs`).
+1. Pipe options and your recommendation via `stdin` (or write to a gitignored scratch file in `.temp/` as fallback):
+2. Run `propose-decision --task <T-ID> --title "<question>" --summary "<one line>" --body-file - --session <session>`.
+3. Delete the scratch file if used, and **stop** (the task is now `blocked` until a human approves the decision in `node .harness/server.mjs`).
 
 ### 4. Author and record `## Plan`
 1. Inspect the relevant codebase files (read-only) to build a concrete, ordered step-by-step execution plan covering files to edit, edge cases, and verification commands.
 2. Run the `.agents/skills/awr-humanizer/SKILL.md` editorial pass on the plan prose while preserving exact file paths, symbol names, and CLI commands.
-3. Write the ordered steps to a temporary file outside the repository (numbered list `1.`, `2.`, ...). Make every step comply with the decisions you declared; do not write the `Decisions applied:` header yourself, the CLI adds it from your declaration. Then run:
+3. Pipe the ordered steps via `stdin` (numbered list `1.`, `2.`, ...; or use a gitignored scratch file in `.temp/` as fallback). Make every step comply with the decisions you declared; do not write the `Decisions applied:` header yourself, the CLI adds it from your declaration. Then run:
    ```sh
-   node .harness/bin/harness.mjs plan <T-ID> --plan-file <temp-plan.md> --session <session>
+   node .harness/bin/harness.mjs plan <T-ID> --plan-file - --session <session>
    ```
-4. Delete the temporary file.
+4. Delete the scratch file if used.
 
 ### 5. Validate and output the unlocked `/goal`
 1. Run `validate` (must exit `0`).
