@@ -117,6 +117,6 @@ Read `.harness/master-prompts/index.md` for the authoritative list. In the sourc
 - PROMPT-005 dashboard Next Step via `next_step`
 - PROMPT-006 post-task decisions (always `review`), slim `/goal`
 - PROMPT-007 decision consult gate
-- PROMPT-008 stdin for `--*-file -`, `--`-prefixed inline values (not yet in `index.md`)
+- PROMPT-008 stdin for `--*-file -`, `--`-prefixed inline values
 
 Before approving a change, grep the prompts for the area it touches (`grep -l "<keyword>" .harness/master-prompts/*.md`). A request that contradicts an earlier prompt's requirement or non-goal needs a new prompt from the human; earlier prompts are never edited.

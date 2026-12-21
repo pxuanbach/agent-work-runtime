@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-21T06:10:44.964Z",
-  "source_commit": "5abe926",
+  "generated_at": "2026-12-21T07:33:37.648Z",
+  "source_commit": "b905fb1",
   "source_dirty": true,
   "harness_paths": [
     ".harness/bin",
@@ -74,7 +74,7 @@
     },
     {
       "path": ".harness/server.mjs",
-      "sha256": "63b69b1b428c286057b3977fc0d9d2c6794285062a8b0caadb8ff483436ad2e4"
+      "sha256": "3a4981af6bdd8d0f2325a291878f3a0cfa5d9ea6cba9b10124a267e86f56aade"
     },
     {
       "path": ".harness/web/app.js",
@@ -82,7 +82,7 @@
     },
     {
       "path": ".harness/web/index.html",
-      "sha256": "d08aac3cf834d80ad61f918a3018359d7822a1d23df8b1339777dadfbba081fe"
+      "sha256": "7117a94bee0ea09f1bda48df23580226d60259ba8bd770b6d8ec24378e1cb771"
     },
     {
       "path": ".harness/web/md.js",
@@ -90,7 +90,7 @@
     },
     {
       "path": ".harness/web/style.css",
-      "sha256": "71210cb25dee8aa7658e698142c6a12b3e9f3f408984f4df262ef07639a664c9"
+      "sha256": "61061b7306f6907fbf96e7aa7483e6cd465401188747b4f91c25606fe40bc0ec"
     },
     {
       "path": ".harness/tests/harness.test.mjs",
@@ -118,23 +118,23 @@
     },
     {
       "path": ".harness/master-prompts/PROMPT-005-dashboard-next-step-command.md",
-      "sha256": "54764f082b3f9a1673759dba36dd762f92c8cfebb1791ab1a81bd2d491ed8ac0"
+      "sha256": "bad9268caf98bf02b2b4baff1553316b83f33447ffef7348f6501a78eb91d170"
     },
     {
       "path": ".harness/master-prompts/PROMPT-006-post-task-approved-decisions-and-slim-goal.md",
-      "sha256": "2f185fc155201d78123a205fd5b2064f46389b96bf0d0b9478fccd76ecdcac2a"
+      "sha256": "e4f53151a99513dd93c79ac34b4434b6559c0ca4df255e931ee02c1f667eb992"
     },
     {
       "path": ".harness/master-prompts/PROMPT-007-decision-consult-gate.md",
-      "sha256": "7cc09aaa0944a7c0798b36ed14ae03e9d5152e2ff30e8c63faf9abb2681be189"
+      "sha256": "0d2a5df9d0ccace418a697d75f9cca507059edffbae974b4ea1c73a73ee1f5bd"
     },
     {
       "path": ".harness/master-prompts/PROMPT-008-stdin-file-flags-and-arg-parsing.md",
-      "sha256": "d9ff4777a83053b0fffe8b5e452ed9280e9cdeed130030e9f9f7339eb2c82366"
+      "sha256": "1ff193bf0d6ddced6ffea41d5ccac3381a58233ca8df4f9613f34f7b785deff9"
     },
     {
       "path": ".harness/master-prompts/index.md",
-      "sha256": "d114508a78c9edfc7148fe705d2ee52f6275813c5add4dffa8b1584c54ca2803"
+      "sha256": "91889f1b9d30e9022d53802fdcb3d996271c80fdb35b772462293a41a346b96d"
     },
     {
       "path": "AGENTS.md",

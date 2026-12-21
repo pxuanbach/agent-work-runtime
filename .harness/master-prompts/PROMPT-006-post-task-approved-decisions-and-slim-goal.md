@@ -1,3 +1,21 @@
+---
+id: PROMPT-006
+type: prompt
+title: Post-Task System Decisions & Slim /goal Handoff
+status: approved
+created_at: 2026-12-20T01:04:23+07:00
+updated_at: 2026-12-20T01:04:23+07:00
+tags:
+  - agent-harness
+  - decisions
+  - goal
+  - handoff
+links:
+  - PROMPT-002
+  - PROMPT-004
+  - PROMPT-005
+summary: Master prompt specifying system-level decisions proposed after task creation (always review, human approval on the web only) and a minimal pointer-style /goal handoff.
+---
 <context>
 **Background.** The project is a local control plane that manages tasks and decisions for AI agents through Markdown files with metadata, a CLI, and a web UI. The workflow keeps task creation, planning, human approval of decisions on the web, and execution handoff through `/goal` separate. Explore the codebase, the protocol documents, and the skills yourself to learn the current structure.
 

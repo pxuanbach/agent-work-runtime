@@ -1,3 +1,21 @@
+---
+id: PROMPT-007
+type: prompt
+title: Decision Consult Gate
+status: approved
+created_at: 2026-12-20T01:04:23+07:00
+updated_at: 2026-12-20T01:04:23+07:00
+tags:
+  - agent-harness
+  - decisions
+  - consult
+  - skills
+  - gate
+links:
+  - PROMPT-004
+  - PROMPT-006
+summary: Master prompt specifying a mandatory, verifiable decision-selection step before any agent work, with every /awr- skill starting by reviewing approved decisions and applied decisions visible to reviewers.
+---
 <context>
 **Background.** This repo is a harness that coordinates AI agents: humans and agents work together through tasks and decisions stored as Markdown with metadata, operated through a CLI and a web control plane. Agents work through the `/awr-` skills, each tied to a stage or a kind of work such as creating tasks, planning, executing one-time tasks, and running daily tasks. Humans are the only ones who approve decisions. Explore the codebase, the protocol documents, and the skills yourself to learn how the harness currently works.
 

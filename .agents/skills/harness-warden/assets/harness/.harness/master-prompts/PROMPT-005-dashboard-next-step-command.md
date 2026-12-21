@@ -1,3 +1,20 @@
+---
+id: PROMPT-005
+type: prompt
+title: Dashboard Next Step Command
+status: approved
+created_at: 2026-12-20T01:04:23+07:00
+updated_at: 2026-12-20T01:04:23+07:00
+tags:
+  - agent-harness
+  - dashboard
+  - goal
+  - web-ui
+links:
+  - PROMPT-002
+  - PROMPT-004
+summary: Master prompt specifying a dashboard Next Step card driven by a next_step field from buildGoal, with a copyable command for each task state.
+---
 <context>
 **Background.** `agent-work-runtime` is a local control plane that manages tasks and decisions for AI agents through a CLI and a web dashboard. The dashboard shows each task's details with a card that guides the next action, so the user can copy a command and paste it into the agent's working session.
 
