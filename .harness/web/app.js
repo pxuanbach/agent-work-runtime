@@ -97,7 +97,7 @@ function actButtons(it) {
   const id = esc(it.id);
   if (it.type === 'decision' && it.status === 'review') return `<button type="button" class="go" data-act="approve" data-id="${id}">Approve</button><button type="button" data-act="deprecate" data-id="${id}">Deprecate</button>`;
   if (it.type === 'lesson' && it.status === 'review') return `<button type="button" class="go" data-act="approve" data-id="${id}">Approve</button><button type="button" data-act="deprecate" data-id="${id}">Mark outdated</button>`;
-  if (it.type === 'lesson' && it.status === 'approved') return `<button type="button" data-act="promote" data-id="${id}" title="Create a decision in review from this lesson">Promote to decision</button>`;
+  if (it.type === 'lesson' && it.status === 'approved') return `<button type="button" data-act="promote" data-id="${id}" title="Create a decision in review from this lesson">Promote to decision</button><button type="button" data-act="deprecate" data-id="${id}">Mark outdated</button>`;
   return '';
 }
 const idLink = (id) => `<a class="idlink" href="#/item/${esc(id)}">${esc(id)}</a>`;

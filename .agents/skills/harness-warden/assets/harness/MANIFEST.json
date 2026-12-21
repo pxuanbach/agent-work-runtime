@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-21T18:29:48.475Z",
-  "source_commit": "2c5caf1",
+  "generated_at": "2026-12-21T18:47:14.071Z",
+  "source_commit": "8a33aec",
   "source_dirty": true,
   "harness_paths": [
     ".harness/bin",
@@ -50,7 +50,7 @@
     },
     {
       "path": ".harness/lib/lifecycle.mjs",
-      "sha256": "79728df6df18d96a8b715528cd216c6f8fb9edb45404d8d3ce4e78249fe9bdea"
+      "sha256": "6cc3b8e188c3353cc7e317aecfe07173e0a58aab1689d2381ea6f1bf4d1d804d"
     },
     {
       "path": ".harness/lib/metrics.mjs",
@@ -82,7 +82,7 @@
     },
     {
       "path": ".harness/web/app.js",
-      "sha256": "78028f7cc33ae5c5c9aab3715a2bf332f1d394cb09dd8e4700336353614df7a8"
+      "sha256": "f7a63326b0e7526715608d7b5bf6c343c3802431669211ddb8eccd1bfb2be7f5"
     },
     {
       "path": ".harness/web/index.html",
@@ -98,7 +98,7 @@
     },
     {
       "path": ".harness/tests/harness.test.mjs",
-      "sha256": "7bd50227431c7a05084dae0c4cf7f4ca8cb5de8a1668a24de363edc41cd7ff31"
+      "sha256": "f22506e4385c073c69e4ddc614a94c285bbf153a3987aaf5fa36d170a4ee287d"
     },
     {
       "path": ".harness/wiki/SCHEMA.md",
@@ -150,7 +150,7 @@
     },
     {
       "path": "PROTOCOL.md",
-      "sha256": "ede78d207e9ceeefc3fd204638c2ec9bd0e8684fdcad39df6e884cbd5431c5a4"
+      "sha256": "4a91dbf0c5f92aec7dd162ee8962bad84a21251c8deed9d5ca042ec70518b547"
     },
     {
       "path": "README.md",

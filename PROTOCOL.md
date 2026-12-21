@@ -8,7 +8,7 @@ The agent-agnostic protocol for working in this repository. It applies to any au
 |---|---|---|---|
 | Task: a work item to execute | `tasks/<T-ID>/index.md` | `T-0000` | `one-time` (default): `todo` -> `in_progress` -> `blocked` <-> `in_progress` -> `done`; `daily`: returns to `todo` after each day's completion with `last_run_at` |
 | Decision: a technical or business choice | `decisions/` | `D-0000` | `review` -> `approved` or `deprecated` |
-| Lesson: advisory knowledge distilled from finished work (section 9) | `lessons/` | `L-0000` | `review` -> `approved` or `deprecated` (shown as outdated) |
+| Lesson: advisory knowledge distilled from finished work (section 9) | `lessons/` | `L-0000` | `review` -> `approved` or `deprecated` (shown as outdated); `approved` -> `deprecated` when it goes stale |
 
 Each file is Markdown with OKF frontmatter (see [.harness/wiki/SCHEMA.md](.harness/wiki/SCHEMA.md)). The frontmatter and `summary` are enough to inspect state and dependencies. Read a full body only when working that item.
 
@@ -141,7 +141,7 @@ Lessons carry what finished work taught across tasks, so a later session on the 
 2. `lessons --task <T-ID>` (or `--task-type X --project Y`, `--limit N`) lists approved lessons ranked: both labels match, then project only, then task type only. `show <L-ID>` reads one. `review` and outdated lessons never appear as current knowledge.
 3. `use-lessons <T-ID> --lessons L-1,L-2 --session <name>` (or `--none`) records which lessons you apply. Only approved lessons can be declared. It is evidence for the reviewer, not a gate.
 4. Before `complete`, distil what the task taught into lessons with `propose-lesson --task <T-ID> --title T --summary S --body-file - --session <name>`: one transferable lesson each (what to do or avoid, and when). A lesson proposed from a task that is `in_progress` or `done` starts in `review` and has no effect until a human approves it.
-5. A human reviews lessons in the web control plane (**Lessons** tab): **Approve**, **Mark outdated**, and, for an approved lesson, **Promote to decision**. Promotion creates a decision in `review` that links the lesson; it binds only after a human approves that decision.
+5. A human reviews lessons in the web control plane (**Lessons** tab): **Approve**, **Mark outdated** (a review lesson is rejected, an approved one is retired when it goes stale), and, for an approved lesson, **Promote to decision**. Promotion creates a decision in `review` that links the lesson; it binds only after a human approves that decision.
 
 **Why this differs from harness2.** harness2 keeps a persistent per-domain experience library (`EXPERIENCE.md` entries with a cue, lesson, evidence and confidence, plus an `INDEX.md`) that the next refinement session reads. AWR keeps the idea of reusable, retrievable, per-domain experience and changes who is in control:
 

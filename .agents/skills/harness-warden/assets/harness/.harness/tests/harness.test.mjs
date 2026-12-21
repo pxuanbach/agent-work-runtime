@@ -1606,7 +1606,9 @@ test('PROMPT-009: a human approves, retires and promotes lessons on the web; ret
     assert.equal((await fetch(`${base}/api/lessons/${both}/approve`, { method: 'POST' })).status, 415);
     for (const l of [both, projOnly, typeOnly, other]) assert.equal((await post(`/api/lessons/${l}/approve`)).status, 200);
     assert.equal((await post(`/api/lessons/${both}/approve`)).status, 409, 'only review lessons can be approved');
-    assert.equal((await post(`/api/lessons/${both}/deprecate`)).status, 409, 'an approved lesson is not retired through the review gate');
+    assert.equal((await post(`/api/lessons/${other}/deprecate`)).status, 200, 'an approved lesson that went stale can be marked outdated');
+    assert.equal((await post(`/api/lessons/${other}/deprecate`)).status, 409, 'an outdated lesson cannot be outdated again');
+    assert.equal((await post(`/api/lessons/${other}/approve`)).status, 409, 'an outdated lesson cannot be approved back');
     assert.equal((await post(`/api/lessons/${stale}/deprecate`)).status, 200);
     assert.equal((await post(`/api/lessons/${stale}/promote`)).status, 409, 'only approved lessons can be promoted');
     assert.equal((await post(`/api/lessons/${pending}/promote`)).status, 409);
@@ -1635,12 +1637,13 @@ test('PROMPT-009: a human approves, retires and promotes lessons on the web; ret
   assert.deepEqual(found.lessons.map((l) => [l.id, l.match]), [[both, 'task_type+project'], [projOnly, 'project'], [typeOnly, 'task_type']]);
   assert.equal(found.total_matches, 3);
   assert.deepEqual(cliRaw(root, 'lessons', '--task', id, '--limit', '1').json.lessons.map((l) => l.id), [both]);
-  assert.deepEqual(cliRaw(root, 'lessons', '--task-type', 'ops', '--project', 'beta').json.lessons.map((l) => l.id), [other, typeOnly]);
+  assert.deepEqual(cliRaw(root, 'lessons', '--task-type', 'ops', '--project', 'beta').json.lessons.map((l) => l.id), [typeOnly]);
   assert.equal(cliRaw(root, 'lessons').code, 2, 'no labels to match');
   assert.deepEqual(cliRaw(root, 'boot', '--session', 'p9').json.in_progress[0].relevant_lessons, [both, projOnly, typeOnly]);
 
   // use-lessons: approved only; recorded as an advisory event that never gates the task
   assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', stale, '--session', 'p9').code, 3);
+  assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', other, '--session', 'p9').code, 3, 'retired after approval');
   assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', pending, '--session', 'p9').code, 3);
   assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', both, '--session', 'someone-else').code, 3);
   const used = cliRaw(root, 'use-lessons', id, '--lessons', `${both},${typeOnly}`, '--session', 'p9');
@@ -1657,7 +1660,7 @@ test('PROMPT-009: a human approves, retires and promotes lessons on the web; ret
   assert.equal(cli(root, 'complete', id, '--session', 'p9').code, 0);
   assert.equal(cliRaw(root, 'validate').code, 0);
   const m = cliRaw(root, 'metrics').json;
-  assert.deepEqual(m.lessons, { review: 1, approved: 4, deprecated: 1 });
+  assert.deepEqual(m.lessons, { review: 1, approved: 3, deprecated: 2 });
   assert.match(fs.readFileSync(path.join(root, '.harness', 'wiki', 'index.md'), 'utf8'), /## Lessons \(advisory, never binding\)[\s\S]*Both labels match/);
 });
 

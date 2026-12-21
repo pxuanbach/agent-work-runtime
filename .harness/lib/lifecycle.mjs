@@ -253,7 +253,9 @@ export function proposeLesson({ task, title, summary, body = '', tags = [], task
 function decideLesson(id, to, { actor = 'web' } = {}, root = rootDir()) {
   const state = loadAll(root);
   const l = getItem(state, id, 'lesson');
-  if (l.status !== 'review') throw gate(`${id} is ${l.status}; only review lessons can be ${to}`);
+  // Approve only from review. Outdate from review (reject) or from approved (it went stale): an outdated lesson is never current knowledge.
+  const from = to === 'deprecated' ? ['review', 'approved'] : ['review'];
+  if (!from.includes(l.status)) throw gate(`${id} is ${l.status}; only ${from.join(' or ')} lessons can be ${to}`);
   l.status = to;
   l.updated_at = nowIso();
   saveItem(l, root);
