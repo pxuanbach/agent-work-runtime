@@ -2,7 +2,7 @@
 // timestamp (which carries its local offset), so results do not depend on the
 // server's timezone.
 import { readEvents } from './events.mjs';
-import { loadAll, nowIso, DECISION_STATUSES, TASK_STATUSES } from './store.mjs';
+import { loadAll, nowIso, DECISION_STATUSES, LESSON_STATUSES, TASK_STATUSES } from './store.mjs';
 import { rootDir } from './paths.mjs';
 
 const ymd = (s) => s.slice(0, 10);
@@ -48,6 +48,8 @@ export function metrics(root = rootDir(), { today = ymd(nowIso()), days = 14, we
   const state = loadAll(root);
   const decisionCounts = Object.fromEntries(DECISION_STATUSES.map((s) => [s, 0]));
   for (const d of state.decisions) if (d.status in decisionCounts) decisionCounts[d.status]++;
+  const lessonCounts = Object.fromEntries(LESSON_STATUSES.map((s) => [s, 0]));
+  for (const l of state.lessons) if (l.status in lessonCounts) lessonCounts[l.status]++;
   const taskCounts = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0]));
   for (const x of state.tasks) if (x.status in taskCounts) taskCounts[x.status]++;
 
@@ -56,6 +58,7 @@ export function metrics(root = rootDir(), { today = ymd(nowIso()), days = 14, we
     completed,
     daily_runs,
     decisions: decisionCounts,
+    lessons: lessonCounts,
     tasks: taskCounts,
     events: events.length,
   };

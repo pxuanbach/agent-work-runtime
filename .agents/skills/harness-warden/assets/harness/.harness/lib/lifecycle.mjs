@@ -2,7 +2,7 @@
 // gates are enforced; both the CLI and the local server call into this module.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadAll, saveItem, nextId, newItemFile, nowIso, localYmd, taskCadence, ID_RE, TASK_CADENCES } from './store.mjs';
+import { loadAll, saveItem, nextId, newItemFile, nowIso, localYmd, taskCadence, ID_RE, LABEL_RE, TASK_CADENCES } from './store.mjs';
 import { appendEvent } from './events.mjs';
 import { validate } from './validate.mjs';
 import { reindex } from './wiki.mjs';
@@ -23,7 +23,7 @@ const usage = (m) => new HarnessError(EXIT.USAGE, m);
 const notFound = (m) => new HarnessError(EXIT.NOT_FOUND, m);
 
 function getItem(state, id, kind) {
-  if (!ID_RE.test(String(id || ''))) throw usage(`invalid id "${id}" (expected T-0000 or D-0000)`);
+  if (!ID_RE.test(String(id || ''))) throw usage(`invalid id "${id}" (expected T-0000, D-0000 or L-0000)`);
   const it = state.byId.get(id);
   if (!it) throw notFound(`no item with id ${id}`);
   if (kind && it.type !== kind) throw usage(`${id} is a ${it.type}, not a ${kind}`);
@@ -36,12 +36,22 @@ function toList(v) {
   return [];
 }
 
+// Optional classification labels: lowercase slugs. Returns undefined when not given.
+function label(name, v) {
+  if (v === undefined || v === null || v === '' || v === true) return undefined;
+  const s = String(v).trim();
+  if (!LABEL_RE.test(s)) throw usage(`--${name.replace('_', '-')} must be a lowercase slug (letters, digits, ".", "_", "-"; max 48 chars), got "${s}"`);
+  return s;
+}
+
 function finish(root) { reindex(root, loadAll(root), { reconcile: false }); }
 
-export function createTask({ title, summary, cadence = 'one-time', body = '', tags = [], links = [], depends_on = [], actor = 'cli', session = '' }, root = rootDir()) {
+export function createTask({ title, summary, cadence = 'one-time', body = '', tags = [], links = [], depends_on = [], task_type, project, actor = 'cli', session = '' }, root = rootDir()) {
   if (!title || !String(title).trim()) throw usage('title is required');
   if (!summary || !String(summary).trim()) throw usage('summary is required');
   const cad = String(cadence || 'one-time').trim();
+  const taskType = label('task_type', task_type);
+  const proj = label('project', project);
   if (!TASK_CADENCES.includes(cad)) throw usage(`cadence must be one of: ${TASK_CADENCES.join(', ')}`);
   const rawBody = body ? String(body).trim() : '';
   if (rawBody) {
@@ -68,6 +78,7 @@ export function createTask({ title, summary, cadence = 'one-time', body = '', ta
   const item = {
     id, type: 'task', cadence: cad, title: String(title).trim(), status, summary: String(summary).trim(),
     created_at: ts, updated_at: ts, tags: toList(tags), links: linkIds, depends_on: deps,
+    ...(taskType ? { task_type: taskType } : {}), ...(proj ? { project: proj } : {}),
     _file: newItemFile('task', id, title, root),
     _body: `# ${String(title).trim()}\n\n${String(summary).trim()}\n\n${rawBody ? rawBody + '\n' : defaultTaskBody()}`,
   };
@@ -203,6 +214,79 @@ function decide(id, to, { actor = 'web' } = {}, root = rootDir()) {
 }
 export const approveDecision = (id, opts, root) => decide(id, 'approved', opts, root);
 export const deprecateDecision = (id, opts, root) => decide(id, 'deprecated', opts, root);
+
+// ---- Lessons (PROMPT-009): advisory knowledge, human-approved, never binding ----
+
+// An agent proposes a lesson from a task it worked on. It starts in review, does not touch the task,
+// and has no effect until a human approves it in the web control plane.
+export function proposeLesson({ task, title, summary, body = '', tags = [], task_type, project, session = '', actor = 'cli', approved = false, humanConfirmed = false }, root = rootDir()) {
+  if (approved || humanConfirmed) {
+    throw gate('lessons created via CLI always start in review; only a human may approve them in the web control plane (node .harness/server.mjs)');
+  }
+  if (!task) throw usage('--task <T-id> is required');
+  if (!title || !String(title).trim()) throw usage('--title is required');
+  if (!summary || !String(summary).trim()) throw usage('--summary is required');
+  const state = loadAll(root);
+  const t = getItem(state, task, 'task');
+  if (t.status === 'todo' || t.status === 'blocked') throw gate(`${task} is ${t.status}; a lesson comes from work that was done: claim the task first, or propose it once the task is in_progress or done`);
+  if (t.status === 'in_progress' && session && t.session_id && t.session_id !== session) throw gate(`${task} is held by session "${t.session_id}"`);
+  const type = label('task_type', task_type) || t.task_type;
+  const proj = label('project', project) || t.project;
+  if (!type || !proj) {
+    throw usage(`${task} has no ${!type ? 'task_type' : 'project'} label. Fix: pass ${[!type && '--task-type <slug>', !proj && '--project <slug>'].filter(Boolean).join(' and ')} (\`boot\` lists labels already in use)`);
+  }
+  const id = nextId('L', state.lessons);
+  const ts = nowIso();
+  const l = {
+    id, type: 'lesson', title: String(title).trim(), status: 'review', summary: String(summary).trim(),
+    created_at: ts, updated_at: ts, tags: toList(tags), links: [task], task_type: type, project: proj, source_task: task,
+    _file: newItemFile('lesson', id, title, root),
+    _body: `# ${String(title).trim()}\n\n${String(summary).trim()}\n\n## Context\n\nDistilled from ${task} (${t.title}).\n\n## Lesson\n\n${body ? String(body).trim() : '_To be filled in._'}\n\n## When it applies\n\nTask type \`${type}\`, project \`${proj}\`. Advisory: a lesson never binds an agent; a human can promote it to a decision.\n`,
+  };
+  saveItem(l, root);
+  appendEvent({ type: 'lesson.created', id, title: l.title, actor, session, data: { task, task_type: type, project: proj } }, root);
+  finish(root);
+  return { lesson: id, task, status: 'review', task_type: type, project: proj };
+}
+
+// Human-only transitions. The CLI never calls these; only the local server does.
+function decideLesson(id, to, { actor = 'web' } = {}, root = rootDir()) {
+  const state = loadAll(root);
+  const l = getItem(state, id, 'lesson');
+  if (l.status !== 'review') throw gate(`${id} is ${l.status}; only review lessons can be ${to}`);
+  l.status = to;
+  l.updated_at = nowIso();
+  saveItem(l, root);
+  appendEvent({ type: `lesson.${to}`, id, title: l.title, actor }, root);
+  finish(root);
+  return { id, status: to };
+}
+export const approveLesson = (id, opts, root) => decideLesson(id, 'approved', opts, root);
+export const deprecateLesson = (id, opts, root) => decideLesson(id, 'deprecated', opts, root);
+
+// Human-only: turn an approved lesson into a binding rule by creating a decision in review.
+// The decision links only the lesson (never the source task), so it blocks nothing until a human approves it.
+export function promoteLesson(id, { actor = 'web' } = {}, root = rootDir()) {
+  const state = loadAll(root);
+  const l = getItem(state, id, 'lesson');
+  if (l.status !== 'approved') throw gate(`${id} is ${l.status}; only approved lessons can be promoted to a decision`);
+  const did = nextId('D', state.decisions);
+  const ts = nowIso();
+  const lessonText = (l._body.match(/(?:^|\n)## Lesson\n+([\s\S]*?)(?=\n## |\s*$)/) || [])[1]?.trim() || l.summary;
+  const d = {
+    id: did, type: 'decision', title: l.title, status: 'review', summary: l.summary,
+    created_at: ts, updated_at: ts, tags: [...new Set([...toList(l.tags), 'promoted-lesson'])], links: [id], depends_on: [],
+    _file: newItemFile('decision', did, l.title, root),
+    _body: `# ${l.title}\n\n${l.summary}\n\n## Context\n\nPromoted by a human from lesson ${id} (task type \`${l.task_type}\`, project \`${l.project}\`, source ${l.source_task}). The lesson was advisory; approving this decision makes it binding.\n\n## Options considered\n\n${lessonText}\n\n## Decision\n\n_Pending human approval._\n`,
+  };
+  saveItem(d, root);
+  appendEvent({ type: 'decision.created', id: did, title: d.title, actor, data: { promoted_from: id } }, root);
+  l.promoted_to = [...new Set([...toList(l.promoted_to), did])];
+  l.updated_at = ts;
+  saveItem(l, root);
+  finish(root);
+  return { lesson: id, decision: did, status: 'review' };
+}
 
 export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDir()) {
   const state = loadAll(root);

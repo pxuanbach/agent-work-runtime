@@ -16,6 +16,7 @@ export function paths(root = rootDir()) {
     harness,
     tasks: path.join(root, 'tasks'),
     decisions: path.join(root, 'decisions'),
+    lessons: path.join(root, 'lessons'),
     masterPrompts: path.join(harness, 'master-prompts'),
     wiki: path.join(harness, 'wiki'),
     index: path.join(harness, 'wiki', 'index.md'),

@@ -1,7 +1,7 @@
 ---
 name: awr-daily
 description: Boot a session, check whether each daily task has run today, execute due daily tasks end-to-end without follow-up questions, record dated run proof, and report to the user if today's tasks already ran or no daily runs are due. Use when asked to run daily tasks or execute the daily queue. Do NOT use for one-time tasks (use awr-work), task creation (use awr-task), or approving/deprecating decisions.
-version: 1.2.0
+version: 1.3.0
 ---
 
 # awr-daily
@@ -11,6 +11,7 @@ Execute due `daily` tasks autonomously through the Workspace Work Runtime CLI (`
 ## Role boundary
 
 - Follow the relevant approved decisions in everything you do while this skill is active (task content, plan, code, evidence). Declaring them with `consult` is evidence that you reviewed them; it does not replace following them. If the work needs a rule no decision covers, raise it with `propose-decision`; never invent one.
+- Lessons are advisory experience, never rules: read approved ones with `lessons --task <T-ID>`, never treat a `review` or outdated lesson as knowledge, and never approve, retire or promote a lesson (human-only). `propose-lesson` always creates a `review` lesson.
 - Run `daily` tasks only (`cadence: daily`), never `one-time` tasks (`awr-work` handles those).
 - Execute due daily tasks autonomously from the task specification and `approved` decisions without asking the user follow-up questions in chat.
 - If a missing or conflicting decision blocks a daily task, call `propose-decision` and move on to the next due daily task.
@@ -56,7 +57,7 @@ For each `<T-ID>` in `due_daily_tasks`:
    node .harness/bin/harness.mjs claim <T-ID> --session <session>
    ```
 2. **Read narrowly:**
-   Run `show <T-ID> --json`. The decisions you declared were printed by `consult`; re-read one with `show <D-ID>` if needed.
+   Run `show <T-ID> --json`. The decisions you declared were printed by `consult`; re-read one with `show <D-ID>` if needed. Run `lessons --task <T-ID>` for advisory experience from earlier runs (read with `show <L-ID>`; record the ones you apply with `use-lessons <T-ID> --lessons <L-ids> --session <session>`). If a run teaches something transferable, record it after the dated proof with `propose-lesson --task <T-ID> ... --body-file - --session <session>`; it starts in `review` and does not block the run.
 3. **Plan internally and execute (or escalate):**
    - Form a short internal plan from `## Context`, `## Task`, `## Expected Output`, and approved decisions. Do not write `## Plan` to a `daily` task (the CLI rejects `plan` on `daily` tasks).
    - If blocked by missing requirements or conflicting approved decisions, pass options and a recommendation via `stdin` to `propose-decision --task <T-ID> --title "..." --summary "..." --body-file - --session <session>` (or use a gitignored scratch file in `.temp/` as fallback and delete it after), and continue to the next due daily task.

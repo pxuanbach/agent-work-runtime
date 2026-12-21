@@ -9,14 +9,14 @@ import { validate } from './lib/validate.mjs';
 import { metrics } from './lib/metrics.mjs';
 import { reindex } from './lib/wiki.mjs';
 import { readEvents } from './lib/events.mjs';
-import { EXIT, HarnessError, createTask, approveDecision, deprecateDecision } from './lib/lifecycle.mjs';
+import { EXIT, HarnessError, createTask, approveDecision, deprecateDecision, approveLesson, deprecateLesson, promoteLesson } from './lib/lifecycle.mjs';
 import { rootDir, paths } from './lib/paths.mjs';
 import { buildGoal } from './lib/goal.mjs';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const HTTP_FOR = { [EXIT.USAGE]: 400, [EXIT.GATE]: 409, [EXIT.NOT_FOUND]: 404, [EXIT.INVALID]: 422 };
 const IMG_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif' };
-const ID_PARAM = /^(T|D)-\d{4}$/;
+const ID_PARAM = /^(T|D|L)-\d{4}$/;
 const WEB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web');
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -93,7 +93,7 @@ export function createServer({ root = rootDir() } = {}) {
       if (req.method === 'GET' && url.pathname === '/api/state') {
         const state = loadAll(root);
         const v = validate(root, state);
-        return send(res, 200, { tasks: state.tasks.map(meta), decisions: state.decisions.map(meta), validation: v });
+        return send(res, 200, { tasks: state.tasks.map(meta), decisions: state.decisions.map(meta), lessons: state.lessons.map(meta), validation: v });
       }
       if (req.method === 'GET' && url.pathname === '/api/metrics') return send(res, 200, metrics(root));
       if (req.method === 'GET' && url.pathname === '/api/events') {
@@ -126,6 +126,12 @@ export function createServer({ root = rootDir() } = {}) {
       if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/decisions\/([^/]+)\/(approve|deprecate)$/))) {
         if (!ID_PARAM.test(m[1])) return send(res, 400, { error: 'invalid id' });
         const fn = m[2] === 'approve' ? approveDecision : deprecateDecision;
+        return send(res, 200, fn(m[1], { actor: 'web' }, root));
+      }
+      // Lessons are advisory knowledge; approving, retiring or promoting one is a human-only action, like decisions.
+      if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/lessons\/([^/]+)\/(approve|deprecate|promote)$/))) {
+        if (!ID_PARAM.test(m[1])) return send(res, 400, { error: 'invalid id' });
+        const fn = { approve: approveLesson, deprecate: deprecateLesson, promote: promoteLesson }[m[2]];
         return send(res, 200, fn(m[1], { actor: 'web' }, root));
       }
       if (req.method === 'POST' && url.pathname === '/api/reindex') {

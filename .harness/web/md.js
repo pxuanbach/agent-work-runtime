@@ -12,7 +12,7 @@ export function linkIds(html) {
       return part;
     }
     if (depth) return part;
-    return part.replace(/\b([TD]-\d{4})\b/g, '<a class="idlink" href="#/item/$1">$1</a>');
+    return part.replace(/\b([TDL]-\d{4})\b/g, '<a class="idlink" href="#/item/$1">$1</a>');
   }).join('');
 }
 
@@ -46,7 +46,7 @@ function inline(s, opts = {}) {
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
     .replace(/(^|[^\w])_([^_\s][^_]*)_(?=[^\w]|$)/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, href) => {
-      const id = href.match(/([TD]-\d{4})/);
+      const id = href.match(/([TDL]-\d{4})/);
       if (id && !/^https?:/i.test(href)) return `<a class="idlink" href="#/item/${id[1]}">${text}</a>`;
       if (/^https?:\/\//i.test(href)) return `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
       return text;

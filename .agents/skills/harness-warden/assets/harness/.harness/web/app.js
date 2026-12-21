@@ -1,12 +1,12 @@
 import { renderMarkdown, esc } from './md.js';
 
 const $ = (s) => document.querySelector(s);
-const VIEWS = ['board', 'tasks', 'decisions', 'events', 'metrics'];
+const VIEWS = ['board', 'tasks', 'decisions', 'lessons', 'events', 'metrics'];
 const ACK_KEY = 'wr.ack.v1';
 const WIDE_KEY = 'wr.wide.v1';
 const ui = {
   view: 'board', sel: null, creating: false,
-  boardFilter: 'all', taskFilter: 'all', cadenceFilter: 'all', decFilter: 'all', period: 'day',
+  boardFilter: 'all', taskFilter: 'all', cadenceFilter: 'all', decFilter: 'all', lessonFilter: 'all', lessonType: 'all', lessonProject: 'all', period: 'day',
   state: null, metrics: null, events: [], items: [], byId: new Map(),
 };
 
@@ -54,7 +54,7 @@ function acknowledge(ids) {
 /* ---------- clocks ---------- */
 const ts = (s) => { const n = Date.parse(s); return Number.isNaN(n) ? null : n; };
 function sinceOf(it) {
-  if (it.type === 'decision') return it.status === 'review' ? ts(it.created_at) : null;
+  if (it.type === 'decision' || it.type === 'lesson') return it.status === 'review' ? ts(it.created_at) : null;
   if (it.status === 'in_progress') return ts(it.claimed_at || it.updated_at);
   if (it.status === 'blocked') return ts(it.updated_at);
   if (it.status === 'todo') return ts(it.created_at);
@@ -88,6 +88,18 @@ const taskChips = (it) => {
   }
   return cad + chip(it.status);
 };
+// A lesson is advisory knowledge: its retired state reads OUTDATED and it always carries an ADVISORY tag.
+const statusChip = (it) => (it.type === 'lesson'
+  ? chip(it.status, it.status === 'deprecated' ? 'OUTDATED' : undefined) + '<span class="chip advisory">ADVISORY</span>'
+  : chip(it.status));
+const decisionPath = (id) => (id.startsWith('L-') ? `/api/lessons/${id}` : `/api/decisions/${id}`);
+function actButtons(it) {
+  const id = esc(it.id);
+  if (it.type === 'decision' && it.status === 'review') return `<button type="button" class="go" data-act="approve" data-id="${id}">Approve</button><button type="button" data-act="deprecate" data-id="${id}">Deprecate</button>`;
+  if (it.type === 'lesson' && it.status === 'review') return `<button type="button" class="go" data-act="approve" data-id="${id}">Approve</button><button type="button" data-act="deprecate" data-id="${id}">Mark outdated</button>`;
+  if (it.type === 'lesson' && it.status === 'approved') return `<button type="button" data-act="promote" data-id="${id}" title="Create a decision in review from this lesson">Promote to decision</button>`;
+  return '';
+}
 const idLink = (id) => `<a class="idlink" href="#/item/${esc(id)}">${esc(id)}</a>`;
 
 function holdsOf(it) {
@@ -101,16 +113,15 @@ function thead() { return `<thead><tr>${Object.entries(COLS).map(([k, v]) => `<t
 
 function row(it) {
   const holds = holdsOf(it);
-  const holdsCell = holds.length ? holds.map(idLink).join(' ') : (it.session_id && it.status !== 'done' ? `<span class="dim">${esc(it.session_id)}</span>` : '<span class="dim">—</span>');
-  const acts = it.type === 'decision' && it.status === 'review'
-    ? `<button type="button" class="go" data-act="approve" data-id="${esc(it.id)}">Approve</button><button type="button" data-act="deprecate" data-id="${esc(it.id)}">Deprecate</button>` : '';
+  const holdsCell = it.type === 'lesson' ? `<span class="dim">${esc(it.task_type || '-')} / ${esc(it.project || '-')}</span>` : holds.length ? holds.map(idLink).join(' ') : (it.session_id && it.status !== 'done' ? `<span class="dim">${esc(it.session_id)}</span>` : '<span class="dim">—</span>');
+  const acts = actButtons(it);
   const cls = [isChanged(it) ? 'chg' : '', ui.sel === it.id ? 'sel' : ''].filter(Boolean).join(' ');
   return `<tr data-id="${esc(it.id)}" class="${cls}">
     <td class="clk">${clockHtml(it)}</td>
     <td class="id"><a href="#/item/${esc(it.id)}">${esc(it.id)}</a></td>
     <td class="what"><span class="t">${esc(it.title)}</span><span class="s">${esc(it.summary || '')}</span></td>
     <td class="holds">${holdsCell}</td>
-    <td class="st">${isChanged(it) ? '<span class="chip chg">CHANGED</span>' : ''}${it.type === 'task' ? taskChips(it) : chip(it.status)}</td>
+    <td class="st">${isChanged(it) ? '<span class="chip chg">CHANGED</span>' : ''}${it.type === 'task' ? taskChips(it) : statusChip(it)}</td>
     <td class="act">${acts}</td></tr>`;
 }
 
@@ -132,7 +143,7 @@ const byWait = (a, b) => (sinceOf(a) ?? Infinity) - (sinceOf(b) ?? Infinity) || 
 
 function viewBoard() {
   const rank = (it) => {
-    if (it.type === 'decision') return it.status === 'review' ? 0 : null;
+    if (it.type === 'decision' || it.type === 'lesson') return it.status === 'review' ? 0 : null;
     if (it.status === 'todo' && isDailyDoneToday(it)) return null;
     return ({ blocked: 1, in_progress: 2, todo: 3 }[it.status] ?? null);
   };
@@ -167,6 +178,20 @@ function viewDecisions() {
   return `<div class="tools">${seg('df', [['all', 'All', decs.length], ['review', 'Waiting for Approval', n('review')], ['approved', 'Approved', n('approved')], ['deprecated', 'Deprecated', n('deprecated')]], ui.decFilter)}${ackButton()}</div>${table(shown, ...msg)}`;
 }
 
+function viewLessons() {
+  const all = ui.state.lessons;
+  const types = [...new Set(all.map((l) => l.task_type).filter(Boolean))].sort();
+  const projects = [...new Set(all.map((l) => l.project).filter(Boolean))].sort();
+  const n = (s) => all.filter((l) => l.status === s).length;
+  const scoped = all.filter((l) => (ui.lessonType === 'all' || l.task_type === ui.lessonType) && (ui.lessonProject === 'all' || l.project === ui.lessonProject));
+  const shown = (ui.lessonFilter === 'all' ? scoped : scoped.filter((l) => l.status === ui.lessonFilter)).slice().sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || byWait(a, b));
+  const opts = (list, cur, label) => `<option value="all">${esc(label)}</option>${list.map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}`;
+  const msg = { all: ['No lessons yet.', 'Agents propose lessons with propose-lesson after finishing work. A lesson is advisory and has no effect until you approve it.'], review: ['No lesson is waiting for approval.', 'Proposed lessons land here until you approve or retire them.'], approved: ['No approved lessons.', 'Approved lessons are shown to agents as advisory knowledge, never as rules.'], deprecated: ['No outdated lessons.', 'Outdated lessons stay as history and are never shown as current knowledge.'] }[ui.lessonFilter];
+  return `<div class="tools">${seg('lf', [['all', 'All', all.length], ['review', 'Waiting for Approval', n('review')], ['approved', 'Approved', n('approved')], ['deprecated', 'Outdated', n('deprecated')]], ui.lessonFilter)}
+    <select data-lt aria-label="Filter by task type">${opts(types, ui.lessonType, 'All task types')}</select>
+    <select data-lp aria-label="Filter by project">${opts(projects, ui.lessonProject, 'All projects')}</select>${ackButton()}</div>${table(shown, ...msg)}`;
+}
+
 function viewEvents() {
   const rows = ui.events.slice(0, 40).map((e) => `<tr><td class="clk dim">${esc(e.ts.replace('T', ' ').slice(0, 16))}</td><td class="id">${esc(e.type)}</td><td class="what"><span class="t">${esc(e.title || '')}</span></td><td class="holds">${idLink(e.id)}</td><td class="st dim">${esc(e.actor || '')}</td></tr>`).join('');
   return `<table class="tbl"><thead><tr><th class="clk" scope="col">Time</th><th class="id" scope="col">Event</th><th class="what" scope="col">Item</th><th class="holds" scope="col">Id</th><th class="st" scope="col">Actor</th></tr></thead><tbody>${rows || '<tr><td colspan="5"><div class="empty"><strong>No events yet.</strong>Every task and decision transition is recorded here.</div></td></tr>'}</tbody></table>`;
@@ -179,7 +204,7 @@ function viewMetrics() {
   const total = Math.max(1, m.decisions.review + m.decisions.approved + m.decisions.deprecated);
   const label = (k) => (ui.period === 'month' ? k : k.slice(5));
   return `<div class="metrics">
-    <div><h2>Work now</h2><div class="facts"><span><b>${m.tasks.in_progress}</b>running</span><span><b>${m.tasks.blocked}</b>blocked</span><span><b>${m.decisions.review}</b>awaiting approval</span><span><b>${m.completed.total}</b>completed, all time</span></div></div>
+    <div><h2>Work now</h2><div class="facts"><span><b>${m.tasks.in_progress}</b>running</span><span><b>${m.tasks.blocked}</b>blocked</span><span><b>${m.decisions.review}</b>awaiting approval</span><span><b>${m.lessons.review}</b>lessons to review</span><span><b>${m.completed.total}</b>completed, all time</span></div></div>
     <div><div class="tools"><h2>Tasks completed</h2>${seg('pd', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], ui.period)}</div>
       <div class="chart" role="img" aria-label="Tasks completed per ${esc(ui.period)}: ${series.map((x) => `${x.key} ${x.count}`).join(', ')}">${series.map((x) => `<div class="bar-col" title="${esc(x.key)}: ${x.count}"><span class="bar-top"><span class="bv">${x.count || ''}</span><span class="bf" style="height:${(x.count / max) * 100}%"></span></span><span class="bk">${esc(label(x.key))}</span></div>`).join('')}</div>
       ${m.completed.total ? '' : '<p class="empty">No tasks completed yet.</p>'}</div>
@@ -200,6 +225,10 @@ function renderChrome() {
   const nb = $('#tab-badge');
   nb.textContent = waiting;
   nb.hidden = !waiting;
+  const lw = ui.state.lessons.filter((l) => l.status === 'review').length;
+  const lb = $('#tab-badge-l');
+  lb.textContent = lw;
+  lb.hidden = !lw;
   for (const a of document.querySelectorAll('#tabs a')) {
     const on = !ui.creating && a.dataset.v === ui.view;
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -209,7 +238,7 @@ function renderChrome() {
 function renderView() {
   const el = $('#view');
   const before = new Map([...el.querySelectorAll('tr[data-id]')].map((r) => [r.dataset.id, r.getBoundingClientRect().top]));
-  el.innerHTML = { board: viewBoard, tasks: viewTasks, decisions: viewDecisions, events: viewEvents, metrics: viewMetrics }[ui.view]();
+  el.innerHTML = { board: viewBoard, tasks: viewTasks, decisions: viewDecisions, lessons: viewLessons, events: viewEvents, metrics: viewMetrics }[ui.view]();
   if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const r of el.querySelectorAll('tr[data-id]')) {
     const was = before.get(r.dataset.id);
@@ -305,6 +334,8 @@ function newForm() {
         <option value="daily">daily (recurring every calendar day)</option>
       </select>
     </label>
+    <label>Task type <input name="task_type" maxlength="48" placeholder="lowercase slug, e.g. research (optional)"></label>
+    <label>Project <input name="project" maxlength="48" placeholder="lowercase slug, e.g. my-app (optional)"></label>
     <label>Tags <input name="tags" placeholder="comma,separated"></label>
     <label>Links <input name="links" placeholder="T-0001, D-0002"></label>
     <label>Depends on <input name="depends_on" placeholder="D-0001"></label>
@@ -331,13 +362,18 @@ async function renderPass() {
     const refs = (k) => ((it[k] || []).length ? it[k].map(idLink).join(' ') : '<span class="dim">none</span>');
     const backlinks = ui.items.filter((x) => x.id !== it.id && ((x.links || []).includes(it.id) || (x.depends_on || []).includes(it.id))).map((x) => x.id);
     const holds = holdsOf(it);
-    const acts = it.type === 'decision' && it.status === 'review'
-      ? `<div class="row-acts"><button type="button" class="go" data-act="approve" data-id="${esc(it.id)}">Approve</button><button type="button" data-act="deprecate" data-id="${esc(it.id)}">Deprecate</button></div>` : '';
+    const actBtns = actButtons(it);
+    const acts = actBtns ? `<div class="row-acts">${actBtns}</div>` : '';
+    const lessonCells = it.type === 'lesson'
+      ? `<div><small>Task type</small><span class="m">${esc(it.task_type || '-')}</span></div><div><small>Project</small><span class="m">${esc(it.project || '-')}</span></div><div><small>Source task</small><span class="m">${it.source_task ? idLink(it.source_task) : '<span class="dim">none</span>'}</span></div><div><small>Promoted to</small><span class="m">${refs('promoted_to')}</span></div>`
+      : '';
+    const taskLabelCells = it.type === 'task' && (it.task_type || it.project)
+      ? `<div><small>Task type</small><span class="m">${esc(it.task_type || '-')}</span></div><div><small>Project</small><span class="m">${esc(it.project || '-')}</span></div>` : '';
     const runsHtml = (it.runs || []).length
       ? `<section class="runs" aria-label="Recent daily runs"><h3>Recent runs</h3>${it.runs.map((r) => `<details class="run-entry"><summary>${esc(r.date)} · <code>${esc(r.file)}</code></summary><article class="md">${renderMarkdown(r.content, { assetBase: `/api/tasks/${it.id}/files/` })}</article></details>`).join('')}</section>`
       : '';
     el.innerHTML = `<div>
-        <div class="pass-id"><span>${esc(it.id)}</span>${it.type === 'task' ? taskChips(it) : chip(it.status)}<span class="dim">${esc(it.type)}</span><button type="button" class="wide-btn" data-wide aria-pressed="${wide}" title="Make the detail pane wider">${wide ? 'Collapse' : 'Expand'}</button></div>
+        <div class="pass-id"><span>${esc(it.id)}</span>${it.type === 'task' ? taskChips(it) : statusChip(it)}<span class="dim">${esc(it.type)}</span><button type="button" class="wide-btn" data-wide aria-pressed="${wide}" title="Make the detail pane wider">${wide ? 'Collapse' : 'Expand'}</button></div>
         <h2>${esc(it.title)}</h2>
         <p class="lead">${esc(it.summary)}</p>
       </div>
@@ -345,7 +381,8 @@ async function renderPass() {
         <div><small>Waiting</small><span class="m">${clockHtml(it)}</span></div>
         <div><small>${it.type === 'decision' ? 'Holds up' : 'Waiting on'}</small><span class="m">${holds.length ? holds.map(idLink).join(' ') : '<span class="dim">none</span>'}</span></div>
         ${it.type === 'task' ? `<div><small>Cadence</small><span class="m">${esc(cadenceOf(it))}</span></div><div><small>Last run</small><span class="m">${it.last_run_at ? esc(stamp(it.last_run_at)) : '<span class="dim">never</span>'}</span></div>` : ''}
-        <div><small>Depends on</small><span class="m">${refs('depends_on')}</span></div>
+        ${lessonCells}${taskLabelCells}
+        ${it.type === 'lesson' ? '' : `<div><small>Depends on</small><span class="m">${refs('depends_on')}</span></div>`}
         <div><small>Links</small><span class="m">${refs('links')}</span></div>
         <div><small>Referenced by</small><span class="m">${backlinks.length ? backlinks.map(idLink).join(' ') : '<span class="dim">none</span>'}</span></div>
         <div><small>Session</small><span class="m">${it.session_id ? esc(it.session_id) : '<span class="dim">none</span>'}</span></div>
@@ -370,7 +407,7 @@ function renderAll() { applyWide(); applyPane(); renderChrome(); renderView(); r
 async function refresh({ ackIds = [] } = {}) {
   const [state, metrics, ev] = await Promise.all([api('/api/state'), api('/api/metrics'), api('/api/events')]);
   ui.state = state; ui.metrics = metrics; ui.events = ev.events || [];
-  ui.items = [...state.tasks, ...state.decisions];
+  ui.items = [...state.tasks, ...state.decisions, ...state.lessons];
   ui.byId = new Map(ui.items.map((x) => [x.id, x]));
   baseline();
   if (ui.sel) acknowledge([ui.sel]);
@@ -380,7 +417,7 @@ async function refresh({ ackIds = [] } = {}) {
 
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
-  const m = h.match(/^item\/([TD]-\d{4})$/);
+  const m = h.match(/^item\/([TDL]-\d{4})$/);
   if (m) { ui.sel = m[1]; ui.creating = false; paneClosed = false; }
   else if (h === 'new') { ui.creating = true; ui.sel = null; paneClosed = false; }
   else { ui.view = VIEWS.includes(h) ? h : 'board'; ui.creating = false; ui.sel = null; }
@@ -406,11 +443,11 @@ document.addEventListener('click', async (ev) => {
     const { act, id } = btn.dataset;
     btn.disabled = true;
     try {
-      const r = await api(`/api/decisions/${id}/${act}`, { method: 'POST', body: '{}' });
+      const r = await api(`${decisionPath(id)}/${act}`, { method: 'POST', body: '{}' });
       const extra = r.unblocked?.length ? ` · resumed ${r.unblocked.map((u) => `${u.id} → ${u.status}`).join(', ')}` : '';
-      toast(`${id} ${r.status}${extra}`);
+      toast(act === 'promote' ? `${id} promoted: ${r.decision} created in review` : `${id} ${r.status}${extra}`);
       passKey = '';
-      await refresh({ ackIds: [id, ...(r.unblocked || []).map((u) => u.id)] });
+      await refresh({ ackIds: [id, ...(r.decision ? [r.decision] : []), ...(r.unblocked || []).map((u) => u.id)] });
     } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
     return;
   }
@@ -419,9 +456,15 @@ document.addEventListener('click', async (ev) => {
   if (t.closest('[data-ack-all]')) { acknowledge(ui.items.map((x) => x.id)); renderView(); return; }
   if (t.closest('#needs')) { ui.decFilter = 'review'; return; }
   const set = (attr, key) => { const b = t.closest(`button[data-${attr}]`); if (!b) return false; ui[key] = b.dataset[attr]; renderView(); return true; };
-  if (set('bf', 'boardFilter') || set('tf', 'taskFilter') || set('cf', 'cadenceFilter') || set('df', 'decFilter') || set('pd', 'period')) return;
+  if (set('bf', 'boardFilter') || set('tf', 'taskFilter') || set('cf', 'cadenceFilter') || set('df', 'decFilter') || set('lf', 'lessonFilter') || set('pd', 'period')) return;
   const tr = t.closest('tr[data-id]');
   if (tr && !t.closest('a, button')) location.hash = `#/item/${tr.dataset.id}`;
+});
+
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (t.matches('select[data-lt]')) { ui.lessonType = t.value; renderView(); }
+  if (t.matches('select[data-lp]')) { ui.lessonProject = t.value; renderView(); }
 });
 
 document.addEventListener('submit', async (ev) => {

@@ -7,7 +7,7 @@
 //
 //   --seed-decisions  also add D-0001/D-0002 (how tasks/decisions are managed) in `review` status
 //   --force           overwrite harness files that differ from the bundle (upgrade). Never touches
-//                     tasks/, decisions/, events, wiki index/log, or existing master prompts.
+//                     tasks/, decisions/, lessons/, events, wiki index/log, or existing master prompts.
 //   --run-tests       run the harness test suite in the target after init
 //   --dry-run         print the plan, write nothing
 import fs from 'node:fs';
@@ -104,7 +104,7 @@ if (!same(SKILL_DIR, selfDest)) {
 }
 
 // Empty project data and CLI-owned files.
-for (const keep of ['tasks/.gitkeep', 'decisions/.gitkeep', '.harness/events/events.jsonl']) {
+for (const keep of ['tasks/.gitkeep', 'decisions/.gitkeep', 'lessons/.gitkeep', '.harness/events/events.jsonl']) {
   const f = path.join(target, keep);
   if (!fs.existsSync(f)) write(f, '', 'created');
 }

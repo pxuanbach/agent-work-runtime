@@ -4,10 +4,12 @@ import path from 'node:path';
 import { parse, serialize } from './frontmatter.mjs';
 import { paths, rootDir, safeWrite } from './paths.mjs';
 
-export const ID_RE = /^(T|D)-\d{4}$/;
+export const ID_RE = /^(T|D|L)-\d{4}$/;
 export const TASK_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
 export const TASK_CADENCES = ['one-time', 'daily'];
 export const DECISION_STATUSES = ['review', 'approved', 'deprecated'];
+export const LESSON_STATUSES = ['review', 'approved', 'deprecated'];
+export const LABEL_RE = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 
 export function nowIso(d = new Date()) {
   const pad = (n) => String(Math.abs(n)).padStart(2, '0');
@@ -69,9 +71,10 @@ export function loadAll(root = rootDir()) {
   const p = paths(root);
   const t = readDir(p.tasks, 'tasks');
   const d = readDir(p.decisions, 'decisions');
+  const l = readDir(p.lessons, 'lessons');
   const byId = new Map();
-  for (const it of [...t.items, ...d.items]) if (it.id && !byId.has(it.id)) byId.set(it.id, it);
-  return { tasks: t.items, decisions: d.items, byId, parseErrors: [...t.parseErrors, ...d.parseErrors] };
+  for (const it of [...t.items, ...d.items, ...l.items]) if (it.id && !byId.has(it.id)) byId.set(it.id, it);
+  return { tasks: t.items, decisions: d.items, lessons: l.items, byId, parseErrors: [...t.parseErrors, ...d.parseErrors, ...l.parseErrors] };
 }
 
 export function meta(item) {
@@ -87,7 +90,7 @@ export function saveItem(item, root = rootDir()) {
 export function nextId(prefix, list) {
   let max = 0;
   for (const it of list) {
-    const m = String(it.id || '').match(/^[TD]-(\d{4})$/);
+    const m = String(it.id || '').match(/^[TDL]-(\d{4})$/);
     if (m) max = Math.max(max, Number(m[1]));
   }
   return `${prefix}-${String(max + 1).padStart(4, '0')}`;
@@ -96,5 +99,6 @@ export function nextId(prefix, list) {
 export function newItemFile(kind, id, title, root = rootDir()) {
   const p = paths(root);
   if (kind === 'task') return path.join(p.tasks, id, 'index.md');
+  if (kind === 'lesson') return path.join(p.lessons, `${id}-${slugify(title)}.md`);
   return path.join(p.decisions, `${id}-${slugify(title)}.md`);
 }

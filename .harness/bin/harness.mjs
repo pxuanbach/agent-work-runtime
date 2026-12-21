@@ -5,10 +5,11 @@ import { loadAll, meta, localYmd, taskCadence, isDailyDue, isDailyCompletedToday
 import { validate } from '../lib/validate.mjs';
 import { reindex } from '../lib/wiki.mjs';
 import { metrics } from '../lib/metrics.mjs';
-import { EXIT, HarnessError, createTask, planTask, claim, proposeDecision, complete, appendSection, readBody } from '../lib/lifecycle.mjs';
+import { EXIT, HarnessError, createTask, planTask, claim, proposeDecision, proposeLesson, complete, appendSection, readBody } from '../lib/lifecycle.mjs';
 import { rootDir } from '../lib/paths.mjs';
 import { buildGoal } from '../lib/goal.mjs';
 import { consult, consultStatus, attachedOf } from '../lib/consult.mjs';
+import { findLessons, useLessons, vocabulary, relevantIds, approvedLessons } from '../lib/lessons.mjs';
 import { dailyEvidenceCheck } from '../lib/sections.mjs';
 import fs from 'node:fs';
 
@@ -22,18 +23,25 @@ Session commands
                                              Declare which approved decisions you apply (required before new-task, plan, claim;
                                              re-run if told a decision changed). Prints the full text of the chosen decisions.
   show <ID>                                  Print one task or decision in full
-  list [--type task|decision] [--status S] [--cadence one-time|daily]
+  list [--type task|decision|lesson] [--status S] [--cadence one-time|daily]
                                              Metadata-only listing
   goal <T-ID>                                Print the copy-ready /goal handoff (one-time, planned) or status
 
 Task lifecycle
-  new-task --title T --summary S [--cadence one-time|daily] [--tags a,b] [--links ID,..] [--depends-on ID,..] [--body B | --body-file F] --session S
-                                             Create a task with ## Context, ## Task, ## Expected Output; needs a consult declaration
+  new-task --title T --summary S [--cadence one-time|daily] [--task-type X] [--project Y] [--tags a,b] [--links ID,..] [--depends-on ID,..] [--body B | --body-file F] --session S
+                                             Create a task with ## Context, ## Task, ## Expected Output; needs a consult declaration.
+                                             --task-type / --project are lowercase slug labels (reuse the ones boot lists)
   plan <T-ID> (--plan T | --plan-file F) --session S
                                              Write or update ## Plan on a one-time task (unlocks /goal); needs a consult declaration
   claim <T-ID> --session S                   todo -> in_progress (alias: start); needs a consult declaration
   propose-decision --task <T-ID> --title T --summary S [--body B | --body-file F] [--tags a,b] [--session S]
                                              Create a review decision; task -> blocked until a human approves it
+  propose-lesson --task <T-ID> --title T --summary S [--body B | --body-file F] [--task-type X] [--project Y] [--tags a,b] [--session S]
+                                             Propose an advisory lesson (always review, human approves on the web); does not block the task
+  lessons [--task T-ID | --task-type X --project Y] [--limit N]
+                                             List approved lessons relevant to a task or labels (advisory; \`show L-ID\` for the full text)
+  use-lessons <T-ID> (--lessons L-1,L-2 | --none) --session S
+                                             Declare which approved lessons you read and apply (advisory, never gates a task)
   append <T-ID> (--evidence T | --evidence-file F | --unplanned T | --unplanned-file F) [--session S]
                                              Record ## Unplanned Work / ## Evidence (or runs/YYYY-MM-DD.md for daily)
   complete <T-ID> --session S                Complete a task (one-time -> done; daily -> todo + last_run_at); writes ## Decisions Applied.
@@ -46,7 +54,7 @@ Maintenance
   serve [--port N]                           Start the local control plane (default 4317)
 
 Human-only (always rejected here; use the web control plane)
-  approve <D-ID>, deprecate <D-ID>
+  approve <D-ID|L-ID>, deprecate <D-ID|L-ID>  (decisions and lessons)
 
 Pass - to any --*-file flag to read UTF-8 text from stdin.
 Session name may also come from the HARNESS_SESSION environment variable.
@@ -104,6 +112,8 @@ const short = (it) => ({
   depends_on: it.depends_on || [],
   links: it.links || [],
   ...(it.session_id ? { session_id: it.session_id } : {}),
+  ...(it.task_type ? { task_type: it.task_type } : {}),
+  ...(it.project ? { project: it.project } : {}),
 });
 
 function boot(opts) {
@@ -123,7 +133,11 @@ function boot(opts) {
   const blocked = state.tasks.filter((t) => t.status === 'blocked');
   const session = opts.session || process.env.HARNESS_SESSION || '';
   const mine = inProgress.filter((t) => session && t.session_id === session);
-  const withAttached = (t) => { const a = attachedOf(t, state).map((d) => d.id); return a.length ? { ...short(t), attached_decisions: a } : short(t); };
+  const withAttached = (t) => {
+    const a = attachedOf(t, state).map((d) => d.id);
+    const rl = relevantIds(state, t);
+    return { ...short(t), ...(a.length ? { attached_decisions: a } : {}), ...(rl.length ? { relevant_lessons: rl } : {}) };
+  };
   const decisionChecks = mine.map((t) => ({ id: t.id, ...consultStatus(state, { session, task: t }, root) })).filter((c) => c.status !== 'ok');
   let next;
   if (mine.length) next = { action: 'resume', id: mine[0].id };
@@ -145,13 +159,19 @@ function boot(opts) {
     ready_tasks: ready.map(withAttached),
     blocked_tasks: blocked.map((t) => ({ ...short(t), waiting_on: pendingOf(t) })),
     awaiting_human_review: state.decisions.filter((d) => d.status === 'review').map((d) => d.id),
-    counts: { tasks: state.tasks.length, decisions: state.decisions.length, done: state.tasks.filter((t) => t.status === 'done').length, deprecated: state.decisions.filter((d) => d.status === 'deprecated').length },
+    lessons: {
+      approved: approvedLessons(state).length,
+      awaiting_review: state.lessons.filter((l) => l.status === 'review').map((l) => l.id),
+      labels_in_use: vocabulary(state),
+      how: `node .harness/bin/harness.mjs lessons --task <T-ID>   (advisory; approved lessons only)`,
+    },
+    counts: { tasks: state.tasks.length, decisions: state.decisions.length, lessons: state.lessons.length, done: state.tasks.filter((t) => t.status === 'done').length, deprecated: state.decisions.filter((d) => d.status === 'deprecated').length },
     next,
   };
 }
 
 function printBoot(b) {
-  const line = (it) => `  ${it.id}  ${it.title}${it.cadence === 'daily' ? '  [daily]' : ''}${it.session_id ? `  [session ${it.session_id}]` : ''}\n      ${it.summary}${it.last_run_at ? `\n      last_run_at: ${it.last_run_at}` : ''}${it.depends_on?.length ? `\n      depends_on: ${it.depends_on.join(', ')}` : ''}${it.attached_decisions?.length ? `\n      attached decisions (declare these): ${it.attached_decisions.join(', ')}` : ''}`;
+  const line = (it) => `  ${it.id}  ${it.title}${it.cadence === 'daily' ? '  [daily]' : ''}${it.session_id ? `  [session ${it.session_id}]` : ''}\n      ${it.summary}${it.last_run_at ? `\n      last_run_at: ${it.last_run_at}` : ''}${it.depends_on?.length ? `\n      depends_on: ${it.depends_on.join(', ')}` : ''}${it.attached_decisions?.length ? `\n      attached decisions (declare these): ${it.attached_decisions.join(', ')}` : ''}${it.task_type || it.project ? `\n      labels: task_type=${it.task_type || '-'} project=${it.project || '-'}` : ''}${it.relevant_lessons?.length ? `\n      relevant lessons (advisory): ${it.relevant_lessons.join(', ')}` : ''}`;
   const out = [];
   out.push(`Workspace state${b.session ? ` (session ${b.session})` : ''} — validate: ${b.valid ? 'OK' : `FAILED (${b.validation_errors} errors, run validate)`}`);
   out.push('', `Approved decisions (${b.approved_decisions.length}) — follow only these:`);
@@ -167,7 +187,10 @@ function printBoot(b) {
   out.push('', `Ready to claim (${b.ready_tasks.length}):`); for (const t of b.ready_tasks) out.push(line(t));
   out.push('', `Blocked (${b.blocked_tasks.length}):`); for (const t of b.blocked_tasks) out.push(`${line(t)}\n      waiting on: ${t.waiting_on.join(', ') || '-'}`);
   out.push('', `Awaiting human review: ${b.awaiting_human_review.join(', ') || 'none'} (do not act on these)`);
-  out.push(`Totals: ${b.counts.tasks} tasks (${b.counts.done} done), ${b.counts.decisions} decisions`);
+  const lab = b.lessons.labels_in_use;
+  out.push(`Lessons (advisory, never binding): ${b.lessons.approved} approved; awaiting human review: ${b.lessons.awaiting_review.join(', ') || 'none'}`);
+  out.push(`Labels in use — task types: ${lab.task_types.join(', ') || 'none'}; projects: ${lab.projects.join(', ') || 'none'} (reuse these on new-task)`);
+  out.push(`Totals: ${b.counts.tasks} tasks (${b.counts.done} done), ${b.counts.decisions} decisions, ${b.counts.lessons} lessons`);
   const n = b.next;
   const c = n.consult_required ? ' (declare decisions with consult first)' : '';
   out.push('', n.action === 'resume' ? `Next: resume ${n.id} — run: show ${n.id}`
@@ -212,14 +235,14 @@ async function main() {
 
     case 'list': {
       const state = loadAll(root);
-      let items = [...state.tasks, ...state.decisions];
+      let items = [...state.tasks, ...state.decisions, ...state.lessons];
       if (opts.type) items = items.filter((x) => x.type === opts.type);
       if (opts.status) items = items.filter((x) => x.status === opts.status);
       if (opts.cadence) {
         if (!TASK_CADENCES.includes(opts.cadence)) throw new HarnessError(EXIT.USAGE, `--cadence must be one of: ${TASK_CADENCES.join(', ')}`);
         items = items.filter((x) => x.type === 'task' && taskCadence(x) === opts.cadence);
       }
-      emit({ items: items.map(short) }, items.map((x) => `${x.id}  ${x.status.padEnd(11)}  ${(x.type === 'task' ? taskCadence(x) : 'decision').padEnd(8)}  ${x.title}`).join('\n') || '(none)');
+      emit({ items: items.map(short) }, items.map((x) => `${x.id}  ${x.status.padEnd(11)}  ${(x.type === 'task' ? taskCadence(x) : x.type).padEnd(8)}  ${x.title}`).join('\n') || '(none)');
       return EXIT.OK;
     }
 
@@ -252,6 +275,8 @@ async function main() {
         tags: opts.tags,
         links: opts.links,
         depends_on: opts['depends-on'],
+        task_type: opts['task-type'],
+        project: opts.project,
         session,
         actor: 'cli',
       }, root);
@@ -287,6 +312,53 @@ async function main() {
         humanConfirmed: opts['human-confirmed'] !== undefined,
       }, root);
       emit(r, `Created ${r.decision} (review). ${r.task} -> blocked. Pick another task or end the session.`);
+      return EXIT.OK;
+    }
+
+    case 'propose-lesson': {
+      const r = proposeLesson({
+        task: opts.task,
+        title: opts.title,
+        summary: opts.summary,
+        body: await textFromOpt(opts, 'body', { required: false }),
+        tags: opts.tags,
+        task_type: opts['task-type'],
+        project: opts.project,
+        session,
+        approved: opts.approved !== undefined,
+        humanConfirmed: opts['human-confirmed'] !== undefined,
+      }, root);
+      emit(r, `Created ${r.lesson} (review, ${r.task_type}/${r.project}). Advisory: it has no effect until a human approves it; ${r.task} is not blocked.`);
+      return EXIT.OK;
+    }
+
+    case 'lessons': {
+      const state = loadAll(root);
+      let task = null;
+      if (typeof opts.task === 'string') {
+        task = state.byId.get(opts.task);
+        if (!task) throw new HarnessError(EXIT.NOT_FOUND, `no item with id ${opts.task}`);
+        if (task.type !== 'task') throw new HarnessError(EXIT.USAGE, `${opts.task} is a ${task.type}; --task needs a task`);
+      }
+      const r = findLessons(state, {
+        task,
+        taskType: typeof opts['task-type'] === 'string' ? opts['task-type'] : '',
+        project: typeof opts.project === 'string' ? opts.project : '',
+        limit: opts.limit !== undefined ? Number(opts.limit) : undefined,
+      });
+      if (!r.task_type && !r.project) {
+        throw new HarnessError(EXIT.USAGE, `no labels to match: ${task ? `${task.id} has no task_type/project` : 'give --task <T-ID> or --task-type/--project'}. Fix: pass --task-type <slug> and/or --project <slug> (\`boot\` lists labels in use)`);
+      }
+      const head = `Approved lessons for task_type=${r.task_type || '-'} project=${r.project || '-'} (${r.lessons.length} of ${r.total_matches}; advisory, not binding):`;
+      emit(r, r.lessons.length ? `${head}\n${r.lessons.map((l) => `  ${l.id}  ${l.title}  [${l.match}]\n      ${l.summary}`).join('\n')}\nRead one with: show <L-ID>. Declare the ones you apply with: use-lessons <T-ID> --lessons <L-ids> --session <name>` : `${head}\n  none`);
+      return EXIT.OK;
+    }
+
+    case 'use-lessons': {
+      const id = pos[1];
+      if (!id) throw new HarnessError(EXIT.USAGE, 'usage: use-lessons <T-ID> (--lessons L-1,L-2 | --none) --session <name>');
+      const r = useLessons(id, { lessons: typeof opts.lessons === 'string' ? opts.lessons : '', none: opts.none !== undefined, session }, root);
+      emit(r, r.none ? `Recorded: session ${r.session} applies no lesson on ${id}.` : `Recorded: session ${r.session} applies ${r.lessons.join(', ')} on ${id}. Lessons are advisory: they never replace approved decisions.`);
       return EXIT.OK;
     }
 

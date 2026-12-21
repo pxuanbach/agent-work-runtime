@@ -1,7 +1,7 @@
 ---
 name: awr-plan
 description: Inspect an unplanned one-time harness task and its approved decisions, escalate blockers via propose-decision if needed, record ## Plan with the CLI, validate, and stop so /goal unlocks. Use when asked to plan an existing T-xxxx task. Do NOT use to create new tasks (use awr-task), execute tasks (use awr-work), run daily tasks (use awr-daily), or approve/deprecate decisions.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # awr-plan
@@ -11,6 +11,7 @@ Turn an existing unplanned `one-time` task into a planned task by writing `## Pl
 ## Role boundary
 
 - Follow the relevant approved decisions in everything you do while this skill is active (task content, plan, code, evidence). Declaring them with `consult` is evidence that you reviewed them; it does not replace following them. If the work needs a rule no decision covers, raise it with `propose-decision`; never invent one.
+- Lessons are advisory experience, never rules: read approved ones with `lessons`, weigh them against the task, and never treat a `review` or outdated lesson as knowledge. Never approve, retire or promote a lesson (human-only in the web control plane); `propose-lesson` always creates a `review` lesson.
 - Plan the task only; do not claim it (`claim`) or implement it (`awr-work` does that after `/goal` unlocks).
 - Do not create tasks (`new-task`), approve/deprecate decisions (human-only in the web control plane), or edit `## Context`, `## Task`, or `## Expected Output`.
 - Never plan `daily`, `done`, or `in_progress` tasks (the CLI refuses with exit `3`).
@@ -38,6 +39,7 @@ Start up and review the approved decisions before anything else, so the todo lis
    - Confirm `cadence` is `one-time` and `status` is `todo` (if `blocked`, `in_progress`, or `done`, stop and report why it cannot be planned yet).
    - Read `## Context`, `## Task`, and `## Expected Output`.
 3. Ignore `review` and `deprecated` decisions as instructions.
+4. Run `lessons --task <T-ID>` (advisory experience from similar finished work; pass `--task-type` / `--project` if the task has no labels) and read the relevant ones with `show <L-ID>`. Let them shape the plan where they fit; an approved decision always wins. The executing session declares the lessons it applies with `use-lessons`.
 
 ### 3. Escalate blockers before planning
 If requirements are ambiguous, an `approved` decision conflicts with the task, or an unapproved technical choice is required:

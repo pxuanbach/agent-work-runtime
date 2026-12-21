@@ -8,6 +8,7 @@ export const EVENT_TYPES = [
   'task.completed', 'task.daily_completed',
   'decision.created', 'decision.approved', 'decision.deprecated',
   'decisions.consulted',
+  'lesson.created', 'lesson.approved', 'lesson.deprecated', 'lessons.consulted',
 ];
 
 export function appendEvent(evt, root = rootDir()) {

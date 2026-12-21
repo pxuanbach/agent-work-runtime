@@ -1,7 +1,7 @@
 ---
 name: awr-task
 description: Turn a rough request into a harness task with cadence (daily or one-time), register open choices as review decisions, apply the awr-humanizer pass, validate, and stop. Use when a human asks to create or scope a task in this repository. Do NOT use to write ## Plan, claim, execute, or complete an existing task, or to approve or deprecate decisions.
-version: 2.1.0
+version: 2.2.0
 ---
 
 # awr-task
@@ -15,6 +15,8 @@ Create one well-formed harness task from a human request, register any open deci
 - Approving or deprecating any decision is human-only in the web control plane (`node .harness/server.mjs`). The CLI refuses `approve` and `deprecate` with exit `3` and never creates pre-approved decisions.
 - Never hand-edit `.harness/master-prompts/**`, `.harness/wiki/index.md`, `.harness/wiki/log.md`, or `.harness/events/events.jsonl`.
 - Create tasks only when a human asks.
+- Lessons are advisory experience, never rules. Never approve, retire or promote a lesson (human-only in the web control plane); `propose-lesson` always creates a `review` lesson.
+
 
 ## Session identity
 
@@ -37,6 +39,9 @@ Start up and review the approved decisions before anything else, so the todo lis
 1. Use the `boot` output for due daily tasks, ready one-time tasks, in-progress tasks, and blocked tasks.
 2. Run `list --type task` and `list --type decision` (metadata only). Run `show <ID>` only on closely related items.
 3. If an open task already covers the request, stop and ask the human whether to reuse it instead of creating a duplicate.
+
+### 2b. Classify the task
+Choose two lowercase slug labels so lessons from finished work can be matched to similar work later: `task_type` (kind of work, such as `research`, `coding`, `ops`, `writing`) and `project` (the project or workspace the task belongs to). Reuse a value from `boot` `lessons.labels_in_use` whenever one fits; invent a new slug only when none does, and keep it short and stable. Infer them from the request and say which you chose; ask only when the project is unclear.
 
 ### 3. Clarify cadence and requirements (bounded)
 Pin down **cadence (`daily` vs `one-time`)**, context, concrete task, and expected output:
@@ -73,7 +78,7 @@ Before saving any file:
 
 ### 6. Register and validate
 1. Create the task:
-   `new-task --title "<imperative title>" --summary "<one line>" --cadence <one-time|daily> --tags a,b --depends-on <existing D-ids> --links <related ids> --body-file - --session <session>`
+   `new-task --title "<imperative title>" --summary "<one line>" --cadence <one-time|daily> --task-type <slug> --project <slug> --tags a,b --depends-on <existing D-ids> --links <related ids> --body-file - --session <session>`
 2. For each new decision, run immediately after:
    `propose-decision --task <T-ID> --title "<question>" --summary "<one line>" --body-file - --session <session>`
 3. Run `validate` (must exit `0`) and `show <T-ID>` to confirm final status (`todo` or `blocked`), `cadence`, `depends_on`, and `links`.
@@ -97,7 +102,7 @@ Run `goal <T-ID>` (without `--json`).
 - For `daily` tasks, `goal` reports daily run status (`Due today`, `Completed today`, or `Blocked`).
 
 Reply concisely with:
-- **Task:** `<T-ID>` title, `cadence`, and status (`todo` or `blocked`).
+- **Task:** `<T-ID>` title, `cadence`, `task_type`/`project` labels, and status (`todo` or `blocked`).
 - **Needs human approval:** each `review` `D-xxxx` (from Step 6 or Step 7) with its one-line question/rule and recommendation (approve in `node .harness/server.mjs`), or `none`.
 - **Candidate decisions proposed:** short numbered list (if any remain uncreated) so the user can pick later if desired.
 - **Next step:** if `blocked`, direct the human to approve or deprecate the pending `D-xxxx` in `node .harness/server.mjs` first; otherwise, for `one-time` tasks state `Awaiting plan` and point to `awr-plan`, or for `daily` tasks note that `awr-daily` runs it when due.

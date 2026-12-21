@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-21T07:33:37.648Z",
-  "source_commit": "b905fb1",
+  "generated_at": "2026-12-21T18:29:48.475Z",
+  "source_commit": "2c5caf1",
   "source_dirty": true,
   "harness_paths": [
     ".harness/bin",
@@ -26,7 +26,7 @@
   "files": [
     {
       "path": ".harness/bin/harness.mjs",
-      "sha256": "9cbdf9b51c80d95367a136f9782373012dd1279bc1f5979a62040be0cf5f2662"
+      "sha256": "39c43f08046b9b4ce73ef9410514c703e55080e97c9ebc52e8bafab7af2b6df4"
     },
     {
       "path": ".harness/lib/consult.mjs",
@@ -34,27 +34,31 @@
     },
     {
       "path": ".harness/lib/events.mjs",
-      "sha256": "532539228f6cbfba8a8eddab303a2243437e77757360b397df5c01c98d6545f0"
+      "sha256": "ebfd4e1623b9a42e92a2e2bb622297612c192341e7fe8649666368fb5f8d478a"
     },
     {
       "path": ".harness/lib/frontmatter.mjs",
-      "sha256": "e61a7ee200780922bbc03d8b7ac1c7a144c6bb277216d5853719c8c57e5be3c8"
+      "sha256": "0e15538aed366c864afb5e0de2e2099bdb5c2948c1f400ae53900e72253a07fb"
     },
     {
       "path": ".harness/lib/goal.mjs",
       "sha256": "72989364f8c579278048df2c2e18f7b2ef564ee2521c3b4e9fd3bb7cf2da5c38"
     },
     {
+      "path": ".harness/lib/lessons.mjs",
+      "sha256": "52ebe0ca42d432a3fb6a193f1a0e2b530de317189ad0a2f20bfe8feda067352e"
+    },
+    {
       "path": ".harness/lib/lifecycle.mjs",
-      "sha256": "281facc5a1ccc195fdf29dde4e2f12fe7df50742e8411393a33149a9616d5f32"
+      "sha256": "79728df6df18d96a8b715528cd216c6f8fb9edb45404d8d3ce4e78249fe9bdea"
     },
     {
       "path": ".harness/lib/metrics.mjs",
-      "sha256": "19168448a84ba17489409eeaa578e3bfdc4f06d483d2bc91b1f77934c4382514"
+      "sha256": "6016f8bff0422b03760329ed80d7c355d56f7b7ac7ed63fc7bac6ebb0aeb66ef"
     },
     {
       "path": ".harness/lib/paths.mjs",
-      "sha256": "62bdc1aadf77405c677409ae80f89d19466f619fceade747eb3e45a8a998c99d"
+      "sha256": "572ef151179a351329ec4a93cfce842fb43477c7921c9944cb9639b6adc4d0af"
     },
     {
       "path": ".harness/lib/sections.mjs",
@@ -62,43 +66,43 @@
     },
     {
       "path": ".harness/lib/store.mjs",
-      "sha256": "03e880cb84af91ac1f354b8af3e564b042bb5a1297127939b179b5e91fb9b56a"
+      "sha256": "84dee6d56ad0a2b660915e2daa660209adb72375c3ffc1d2cb2ed2467a42d066"
     },
     {
       "path": ".harness/lib/validate.mjs",
-      "sha256": "d2d334097f0979031dfe5fc45c9d73a8b4e1689f96df9971d298691bb1509362"
+      "sha256": "558fba74b0386d579e255ea4f7f4eb84f05c7e0e60cd3e436331d37bc3d8c18f"
     },
     {
       "path": ".harness/lib/wiki.mjs",
-      "sha256": "174a92aaa30004e764f8b9f422f6fb1fe3aacd4953cc0b60dd89bc935944c1ec"
+      "sha256": "99ad7cf7f186bc18da4b435af0948319e6aec0f515e32ef24e318751af9e67cb"
     },
     {
       "path": ".harness/server.mjs",
-      "sha256": "3a4981af6bdd8d0f2325a291878f3a0cfa5d9ea6cba9b10124a267e86f56aade"
+      "sha256": "7472613973ae519b47ad268be7fc9ed8b8f300831b26c7a7b946b73b06e0e285"
     },
     {
       "path": ".harness/web/app.js",
-      "sha256": "7136d98553c3da728d2c58f4661422d6ce532509f4ccccc5c4da6849bdb0382e"
+      "sha256": "78028f7cc33ae5c5c9aab3715a2bf332f1d394cb09dd8e4700336353614df7a8"
     },
     {
       "path": ".harness/web/index.html",
-      "sha256": "7117a94bee0ea09f1bda48df23580226d60259ba8bd770b6d8ec24378e1cb771"
+      "sha256": "11abfaf490c11e1c8c7fba846ef36638b8e30b9e706b22125cba2a3d887e4490"
     },
     {
       "path": ".harness/web/md.js",
-      "sha256": "35812bfdbb4eb0b60e63ea4d910f840ef2255a06f72d17dd049c2102ffcd8239"
+      "sha256": "859a207e3022129ad845c9e5a9f2eaeabf7b217e6ab21e222c84515464e30bff"
     },
     {
       "path": ".harness/web/style.css",
-      "sha256": "61061b7306f6907fbf96e7aa7483e6cd465401188747b4f91c25606fe40bc0ec"
+      "sha256": "813aa1c43e3b978a33a73cfa3edcd3fbc136b8e50c2a857e09babf7fee063c42"
     },
     {
       "path": ".harness/tests/harness.test.mjs",
-      "sha256": "707c2426ee6293d0ad8c5996b296da8bfcc502afb5a2912ac9533a2e650760ab"
+      "sha256": "7bd50227431c7a05084dae0c4cf7f4ca8cb5de8a1668a24de363edc41cd7ff31"
     },
     {
       "path": ".harness/wiki/SCHEMA.md",
-      "sha256": "745bc04c771c479cd51cd5137beb4da14943fab69c73c3e6fb625fbfe84381c6"
+      "sha256": "f3ac2a1f99855b96f3fcabdd9484dddc637fd90e229766ec827cef2e3d0bb767"
     },
     {
       "path": ".harness/master-prompts/PROMPT-001-agent-work-runtime.md",
@@ -133,20 +137,24 @@
       "sha256": "1ff193bf0d6ddced6ffea41d5ccac3381a58233ca8df4f9613f34f7b785deff9"
     },
     {
+      "path": ".harness/master-prompts/PROMPT-009-lessons-experience-library.md",
+      "sha256": "70ff538c46c422fc6461875dc42668903cfdf749123b40af408ff2267c3d3540"
+    },
+    {
       "path": ".harness/master-prompts/index.md",
-      "sha256": "91889f1b9d30e9022d53802fdcb3d996271c80fdb35b772462293a41a346b96d"
+      "sha256": "b84cc393725e5759637e23ac7abaacccef2d0dcd3e6d5c0a5ef7f39bb3eca89f"
     },
     {
       "path": "AGENTS.md",
-      "sha256": "8c6b9c6781d1f97e1913825d305edee96d772929372a5067639f544588189b91"
+      "sha256": "e2dc799ad8350784ae941cecb18bca6892cfdaeefdeded0a880c9154cb40cac0"
     },
     {
       "path": "PROTOCOL.md",
-      "sha256": "7081d126b77f8b7e62c1cfec09ffee178cf7fbaf779f5fb46caa823b58c9ee43"
+      "sha256": "ede78d207e9ceeefc3fd204638c2ec9bd0e8684fdcad39df6e884cbd5431c5a4"
     },
     {
       "path": "README.md",
-      "sha256": "7a0f7ea13c2e96f5b66c726f00f2f62023cef61feee64aedb22552d6cd71da62"
+      "sha256": "d42613ce60c0a4a31f57f5eb8838809989946fa36bb9479fbc0e339b2f2f20bf"
     },
     {
       "path": ".agents/skills/awr-humanizer/SKILL.md",
@@ -154,19 +162,19 @@
     },
     {
       "path": ".agents/skills/awr-task/SKILL.md",
-      "sha256": "439a2cdf2d2f858e10be7339ddeba25179dd8f38accd92557e7494f5182a1135"
+      "sha256": "494c78531342da18d2ef6aae446c6468ddda572af94fe4489e08a5eec8b8f193"
     },
     {
       "path": ".agents/skills/awr-plan/SKILL.md",
-      "sha256": "f26d73c5a2d1e5f24bdb762e616f99b94e58f86a09920f3b884ad065bcaa2e03"
+      "sha256": "ac08324ffd20ea5ccc99c5dee4fa672bfebc4d75ac2b4dbab8658a1c059cdcc8"
     },
     {
       "path": ".agents/skills/awr-daily/SKILL.md",
-      "sha256": "a9feff6cc95089008c32156abb1f9540bf853e63fa2651a95d23db227c409988"
+      "sha256": "50518f0f45e959bce93ef5c6fa032f9d100a958e0d9ae9af9bddf3a3ef923851"
     },
     {
       "path": ".agents/skills/awr-work/SKILL.md",
-      "sha256": "1340f9eee1b7dd4345dabba1e016c6777c1da22dff9799be3e90efb528eef54f"
+      "sha256": "ae7d860f5a4a1adfc918160295f2387808f1c12386d4a3ad51b9b073d5e197f4"
     }
   ]
 }

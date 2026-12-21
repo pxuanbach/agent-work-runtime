@@ -96,7 +96,7 @@ function hashDir(dir) {
 
 const fileOf = (root, id) => {
   if (id.startsWith('T')) { const d = path.join(root, 'tasks', id, 'index.md'); if (fs.existsSync(d)) return d; }
-  const dir = path.join(root, id.startsWith('T') ? 'tasks' : 'decisions');
+  const dir = path.join(root, id.startsWith('T') ? 'tasks' : id.startsWith('L') ? 'lessons' : 'decisions');
   return path.join(dir, fs.readdirSync(dir).find((n) => n.startsWith(id)));
 };
 
@@ -122,7 +122,7 @@ test('an empty workspace is valid and every read command works', () => {
   const root = emptyWorkspace();
   const v = cli(root, 'validate');
   assert.equal(v.code, 0, v.stdout + v.stderr);
-  assert.deepEqual(v.json.counts, { tasks: 0, decisions: 0 });
+  assert.deepEqual(v.json.counts, { tasks: 0, decisions: 0, lessons: 0 });
   const b = cli(root, 'boot', '--session', 's');
   assert.equal(b.code, 0);
   assert.deepEqual([b.json.approved_decisions, b.json.ready_tasks, b.json.in_progress, b.json.blocked_tasks], [[], [], [], []]);
@@ -1509,4 +1509,189 @@ test('PROMPT-008: inline flags accept values starting with --', () => {
     encoding: 'utf8',
   });
   assert.equal(missingVal.status, 2);
+});
+
+// ---------- PROMPT-009: advisory lessons (cross-task experience library) ----------
+
+async function withServer(root, fn) {
+  const server = createServer({ root });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (url) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  try { return await fn({ base, post }); } finally { server.close(); }
+}
+
+// T-0004 planned and claimed by session "p9", labelled so lessons inherit its labels.
+function labelledRunningTask(root, title = 'Lesson source', labels = ['--task-type', 'research', '--project', 'alpha']) {
+  const created = cli(root, 'new-task', '--title', title, '--summary', 'Source of lessons', '--session', 'p9', ...labels);
+  assert.equal(created.code, 0, created.stdout + created.stderr);
+  const id = created.json.id;
+  assert.equal(cli(root, 'plan', id, '--plan', '1. Do the work.', '--session', 'p9').code, 0);
+  assert.equal(cli(root, 'claim', id, '--session', 'p9').code, 0);
+  return id;
+}
+
+test('PROMPT-009: new-task takes slug labels, boot lists the vocabulary, bad labels are refused', () => {
+  const root = workspace();
+  const bad = cli(root, 'new-task', '--title', 'Bad label', '--summary', 's', '--task-type', 'Not A Slug', '--session', 'p9');
+  assert.equal(bad.code, 2, bad.stdout + bad.stderr);
+  const id = labelledRunningTask(root);
+  const shown = cli(root, 'show', id).json;
+  assert.equal(shown.task_type, 'research');
+  assert.equal(shown.project, 'alpha');
+  const boot = cli(root, 'boot', '--session', 'p9').json;
+  assert.deepEqual(boot.lessons.labels_in_use, { task_types: ['research'], projects: ['alpha'] });
+  assert.equal(boot.lessons.approved, 0);
+  // unlabelled legacy tasks stay valid (I21)
+  assert.equal(cli(root, 'validate').code, 0);
+  assert.equal(cli(root, 'show', 'T-0004').json.task_type, undefined);
+});
+
+test('PROMPT-009: propose-lesson starts in review, never blocks the task, and the CLI cannot approve', () => {
+  const root = workspace();
+  const id = labelledRunningTask(root);
+  // todo and unlabelled sources are refused with a fix
+  assert.equal(cli(root, 'propose-lesson', '--task', 'T-0005', '--title', 'x', '--summary', 'y', '--session', 'p9').code, 3);
+  const unlabelled = cli(root, 'propose-lesson', '--task', 'T-0001', '--title', 'x', '--summary', 'y', '--session', 'p9');
+  assert.equal(unlabelled.code, 2);
+  assert.match(unlabelled.json.error, /--task-type <slug>/);
+  // an agent cannot create an approved lesson
+  const forced = cliRaw(root, 'propose-lesson', '--task', id, '--title', 'x', '--summary', 'y', '--approved', '--session', 'p9');
+  assert.equal(forced.code, 3);
+  assert.match(forced.json.error, /always start in review/);
+
+  const r = cliRaw(root, 'propose-lesson', '--task', id, '--title', 'Check the lockfile first', '--summary', 'Stale lockfiles broke the build', '--body', 'Run the lockfile check before the build.', '--session', 'p9');
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const lid = r.json.lesson;
+  assert.match(lid, /^L-\d{4}$/);
+  const lesson = cliRaw(root, 'show', lid).json;
+  assert.deepEqual([lesson.status, lesson.type, lesson.task_type, lesson.project, lesson.source_task, lesson.depends_on], ['review', 'lesson', 'research', 'alpha', id, undefined]);
+  assert.ok(fs.existsSync(path.join(root, 'lessons')) && fileOf(root, lid).includes(`${path.sep}lessons${path.sep}`));
+  // the source task is untouched and not blocked
+  const t = cliRaw(root, 'show', id).json;
+  assert.equal(t.status, 'in_progress');
+  assert.ok(!(t.depends_on || []).includes(lid));
+  assert.equal(cliRaw(root, 'validate').code, 0);
+  // a review lesson is not knowledge: retrieval hides it and boot lists it as awaiting review
+  assert.equal(cliRaw(root, 'lessons', '--task', id).json.lessons.length, 0);
+  assert.deepEqual(cliRaw(root, 'boot', '--session', 'p9').json.lessons.awaiting_review, [lid]);
+  // no CLI path to approve or retire
+  for (const cmd of ['approve', 'deprecate']) {
+    const x = cliRaw(root, cmd, lid);
+    assert.equal(x.code, 3, cmd);
+    assert.equal(cliRaw(root, 'show', lid).json.status, 'review');
+  }
+  // event recorded
+  const events = fs.readFileSync(path.join(root, '.harness', 'events', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(events.some((e) => e.type === 'lesson.created' && e.id === lid));
+});
+
+test('PROMPT-009: a human approves, retires and promotes lessons on the web; retrieval and use-lessons follow', async () => {
+  const root = workspace();
+  const id = labelledRunningTask(root);
+  const propose = (title, labels = []) => cliRaw(root, 'propose-lesson', '--task', id, '--title', title, '--summary', `${title} summary`, '--body', `${title} body`, ...labels, '--session', 'p9').json.lesson;
+  const both = propose('Both labels match');
+  const projOnly = propose('Project only', ['--task-type', 'coding']);
+  const typeOnly = propose('Type only', ['--project', 'beta']);
+  const other = propose('Unrelated', ['--task-type', 'ops', '--project', 'beta']);
+  const stale = propose('Outdated one');
+  const pending = propose('Still in review');
+
+  // use-lessons refuses a lesson that is still in review
+  const early = cliRaw(root, 'use-lessons', id, '--lessons', both, '--session', 'p9');
+  assert.equal(early.code, 3);
+  assert.match(early.json.error, /only approved lessons/);
+
+  await withServer(root, async ({ base, post }) => {
+    assert.equal((await fetch(`${base}/api/lessons/${both}/approve`, { method: 'POST' })).status, 415);
+    for (const l of [both, projOnly, typeOnly, other]) assert.equal((await post(`/api/lessons/${l}/approve`)).status, 200);
+    assert.equal((await post(`/api/lessons/${both}/approve`)).status, 409, 'only review lessons can be approved');
+    assert.equal((await post(`/api/lessons/${both}/deprecate`)).status, 409, 'an approved lesson is not retired through the review gate');
+    assert.equal((await post(`/api/lessons/${stale}/deprecate`)).status, 200);
+    assert.equal((await post(`/api/lessons/${stale}/promote`)).status, 409, 'only approved lessons can be promoted');
+    assert.equal((await post(`/api/lessons/${pending}/promote`)).status, 409);
+
+    const state = await (await fetch(`${base}/api/state`)).json();
+    assert.equal(state.lessons.length, 6);
+    const item = await (await fetch(`${base}/api/item/${both}`)).json();
+    assert.deepEqual([item.type, item.task_type, item.project], ['lesson', 'research', 'alpha']);
+    assert.match(await (await fetch(`${base}/app.js`)).text(), /Mark outdated/);
+    assert.match(await (await fetch(`${base}/`)).text(), /href="#\/lessons"/);
+
+    // promote: approved lesson -> decision in review, linked to the lesson only, blocks nothing
+    const promoted = await (await post(`/api/lessons/${projOnly}/promote`)).json();
+    assert.equal(promoted.status, 'review');
+    const d = cliRaw(root, 'show', promoted.decision).json;
+    assert.deepEqual([d.status, d.links, d.depends_on], ['review', [projOnly], []]);
+    assert.match(d.body, /Project only body/);
+    assert.deepEqual(cliRaw(root, 'show', projOnly).json.promoted_to, [promoted.decision]);
+    const src = cliRaw(root, 'show', id).json;
+    assert.equal(src.status, 'in_progress');
+    assert.ok(![...(src.links || []), ...(src.depends_on || [])].includes(promoted.decision));
+  });
+
+  // ranking: both labels, then project only, then type only; unrelated, outdated and review lessons excluded
+  const found = cliRaw(root, 'lessons', '--task', id).json;
+  assert.deepEqual(found.lessons.map((l) => [l.id, l.match]), [[both, 'task_type+project'], [projOnly, 'project'], [typeOnly, 'task_type']]);
+  assert.equal(found.total_matches, 3);
+  assert.deepEqual(cliRaw(root, 'lessons', '--task', id, '--limit', '1').json.lessons.map((l) => l.id), [both]);
+  assert.deepEqual(cliRaw(root, 'lessons', '--task-type', 'ops', '--project', 'beta').json.lessons.map((l) => l.id), [other, typeOnly]);
+  assert.equal(cliRaw(root, 'lessons').code, 2, 'no labels to match');
+  assert.deepEqual(cliRaw(root, 'boot', '--session', 'p9').json.in_progress[0].relevant_lessons, [both, projOnly, typeOnly]);
+
+  // use-lessons: approved only; recorded as an advisory event that never gates the task
+  assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', stale, '--session', 'p9').code, 3);
+  assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', pending, '--session', 'p9').code, 3);
+  assert.equal(cliRaw(root, 'use-lessons', id, '--lessons', both, '--session', 'someone-else').code, 3);
+  const used = cliRaw(root, 'use-lessons', id, '--lessons', `${both},${typeOnly}`, '--session', 'p9');
+  assert.equal(used.code, 0, used.stdout + used.stderr);
+  assert.equal(cliRaw(root, 'use-lessons', id, '--none', '--session', 'p9').code, 0);
+  assert.equal(cliRaw(root, 'use-lessons', id, '--session', 'p9').code, 2);
+  const events = fs.readFileSync(path.join(root, '.harness', 'events', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const consulted = events.filter((e) => e.type === 'lessons.consulted' && e.id === id);
+  assert.equal(consulted.length, 2);
+  assert.deepEqual(consulted[0].data.lessons.map((l) => l.id), [both, typeOnly]);
+  for (const t of ['lesson.created', 'lesson.approved', 'lesson.deprecated']) assert.ok(events.some((e) => e.type === t), t);
+  // lessons never gate completion: evidence is enough, the review lesson does not block
+  assert.equal(cliRaw(root, 'append', id, '--evidence', 'Ran `node --test`: 12 passed, 0 failed.', '--session', 'p9').code, 0);
+  assert.equal(cli(root, 'complete', id, '--session', 'p9').code, 0);
+  assert.equal(cliRaw(root, 'validate').code, 0);
+  const m = cliRaw(root, 'metrics').json;
+  assert.deepEqual(m.lessons, { review: 1, approved: 4, deprecated: 1 });
+  assert.match(fs.readFileSync(path.join(root, '.harness', 'wiki', 'index.md'), 'utf8'), /## Lessons \(advisory, never binding\)[\s\S]*Both labels match/);
+});
+
+test('PROMPT-009: validate guards lessons, and a hand-added lesson file is reconciled into events', () => {
+  const root = workspace();
+  const lessonFile = (id, fields = {}, name = `${id}-hand-made.md`) => {
+    fs.mkdirSync(path.join(root, 'lessons'), { recursive: true });
+    const data = { id, type: 'lesson', title: 'Hand made', status: 'approved', summary: 'By hand', created_at: TS, updated_at: TS, tags: [], links: [], task_type: 'research', project: 'alpha', source_task: 'T-0001', ...fields };
+    fs.writeFileSync(path.join(root, 'lessons', name), serialize(data, '# Hand made\n\nBy hand\n\n## Lesson\n\nText.\n'));
+  };
+  lessonFile('L-0001');
+  const ok = cliRaw(root, 'reindex');
+  assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+  const events = fs.readFileSync(path.join(root, '.harness', 'events', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(events.filter((e) => e.id === 'L-0001').map((e) => e.type).sort(), ['lesson.approved', 'lesson.created']);
+  assert.deepEqual(cliRaw(root, 'lessons', '--task-type', 'research').json.lessons.map((l) => l.id), ['L-0001']);
+
+  const bad = (fields, name, expect) => {
+    lessonFile('L-0002', fields, name);
+    const v = cliRaw(root, 'validate');
+    assert.equal(v.code, 1, JSON.stringify(fields));
+    assert.match(v.stdout, expect);
+    fs.rmSync(path.join(root, 'lessons', name));
+  };
+  bad({ source_task: 'T-9999' }, 'L-0002-a.md', /source_task points to nonexistent task/);
+  bad({ project: 'Not A Slug' }, 'L-0002-b.md', /project.{1,3} must be a lowercase slug/);
+  bad({ depends_on: [] }, 'L-0002-c.md', /cannot define .{1,3}depends_on/);
+  bad({ status: 'todo' }, 'L-0002-d.md', /status .{1,3}todo.{1,3} not one of/);
+  bad({ promoted_to: ['D-9999'] }, 'L-0002-e.md', /promoted_to points to nonexistent decision/);
+  bad({ type: 'decision' }, 'L-0002-f.md', /does not match folder/);
+  assert.equal(cliRaw(root, 'validate').code, 0);
+  // a decision cannot carry lesson fields
+  put(root, 'decision', 'D-0004', 'sneaky', { project: 'alpha' });
+  const v = cliRaw(root, 'validate');
+  assert.equal(v.code, 1);
+  assert.match(v.stdout, /decisions cannot define .{1,3}project/);
 });

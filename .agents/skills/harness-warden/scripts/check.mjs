@@ -29,6 +29,8 @@ for (const m of missing) {
 for (const f of [...CLI_OWNED, 'tasks', 'decisions', `.agents/skills/${SKILL_NAME}/SKILL.md`]) {
   if (!fs.existsSync(path.join(root, f))) (f.startsWith('.harness/wiki') ? warnings : errors).push(`missing: ${f}${f.startsWith('.harness/wiki') ? ' (run reindex)' : ''}`);
 }
+// lessons/ arrived with PROMPT-009; a workspace installed earlier works without it (the CLI creates it on the first lesson).
+if (!fs.existsSync(path.join(root, 'lessons'))) warnings.push('missing: lessons/ (advisory lessons, PROMPT-009; created on the first propose-lesson, or re-run init)');
 {
   const via = path.join(root, '.claude', 'skills');
   const real = path.join(root, '.agents', 'skills');
@@ -80,13 +82,13 @@ if (fs.existsSync(skillsDir)) {
   }
 }
 
-// 5. Master prompts: every PROMPT file should be in index.md (only a human edits that file)
+// 5. Master prompts: every PROMPT file should be in index.md (the warden adds the row)
 const mpDir = path.join(root, '.harness', 'master-prompts');
 if (fs.existsSync(mpDir)) {
   const index = read('.harness/master-prompts/index.md') || '';
   for (const n of fs.readdirSync(mpDir).filter((n) => /^PROMPT-\d+.*\.md$/.test(n)).sort()) {
     const id = n.match(/^PROMPT-\d+/)[0];
-    if (!index.includes(id)) warnings.push(`${n} is not in master-prompts/index.md (index.md is protected: ask the human to add it)`);
+    if (!index.includes(id)) warnings.push(`${n} is not in master-prompts/index.md (add its row; harness-warden may edit index.md)`);
     else if (new RegExp(`\\| \\[ \\] \\| ${id} `).test(index)) info.push(`${id} is listed as not yet implemented`);
   }
 }
