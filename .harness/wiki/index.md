@@ -24,11 +24,9 @@ _none_
 
 ## Tasks
 
-### todo (1)
+### todo (0)
 
-| ID | Title | Cadence | Status | Last run | Tags | Depends on | Links | Summary |
-|---|---|---|---|---|---|---|---|---|
-| [T-0001](../../tasks/T-0001/index.md) | Research the google-research/harness2 architecture and compare it with AWR | one-time | todo | - | research, harness2, architecture | D-0003 | D-0003 | Clone google-research/harness2 into the task folder, read its source to analyze the architecture, and propose improvements for agent-work-runtime in report.md. |
+_none_
 
 ### in_progress (0)
 
@@ -38,6 +36,8 @@ _none_
 
 _none_
 
-### done (0)
+### done (1)
 
-_none_
+| ID | Title | Cadence | Status | Last run | Tags | Depends on | Links | Summary |
+|---|---|---|---|---|---|---|---|---|
+| [T-0001](../../tasks/T-0001/index.md) | Research the google-research/harness2 architecture and compare it with AWR | one-time | done | - | research, harness2, architecture | D-0003 | D-0003 | Clone google-research/harness2 into the task folder, read its source to analyze the architecture, and propose improvements for agent-work-runtime in report.md. |

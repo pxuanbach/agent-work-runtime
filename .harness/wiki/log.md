@@ -12,3 +12,6 @@
 - 2026-12-19T02:44:34+07:00 · `decision.created` · D-0003 — Write harness records and outputs in English (human:interactive)
 - 2026-12-19T02:44:34+07:00 · `decision.approved` · D-0003 — Write harness records and outputs in English (human:interactive)
 - 2026-12-20T00:57:18+07:00 · `decision.approved` · D-0001 — How tasks are managed (web)
+- 2026-12-20T01:04:29+07:00 · `decisions.consulted` · T-0001 — Research the google-research/harness2 architecture and compare it with AWR (cli:crux-alpha)
+- 2026-12-20T01:07:22+07:00 · `task.claimed` · T-0001 — Research the google-research/harness2 architecture and compare it with AWR (cli:crux-alpha)
+- 2026-12-20T01:28:32+07:00 · `task.completed` · T-0001 — Research the google-research/harness2 architecture and compare it with AWR (cli:crux-alpha)

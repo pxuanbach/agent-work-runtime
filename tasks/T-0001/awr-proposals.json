@@ -1,0 +1,400 @@
+{
+  "meta": {
+    "title": "6 đề xuất cải tiến AWR giữ nguyên cổng phê duyệt của con người",
+    "subtitle": "Tổng hợp các điểm nên học từ harness2, các phần không nên sao chép, và 6 đề xuất cụ thể (P1–P6) cho agent-work-runtime.",
+    "language": "vi",
+    "generated": "2026-12-21",
+    "audit": {
+      "claims": 23,
+      "changed": 0,
+      "note": "Tất cả 23 nhận định (tldr, 5 findings, 5 insights, 12 mục và ví dụ tầng 3) đã được đối chiếu trực tiếp với s1–s3, s11–s21, s23, s24 trong report.source.json."
+    },
+    "source": {
+      "name": "tasks/T-0001/report.md",
+      "kind": "Báo cáo đề xuất cải tiến AWR (T-0001)",
+      "date": "2026-12-20"
+    }
+  },
+  "tldr": "Báo cáo đề xuất 6 cải tiến (P1–P6) cho AWR bằng cách mượn kỷ luật bằng chứng, chỉ mục bài học và kiểm tra ranh giới từ harness2, nhưng giữ nguyên quyền phê duyệt tuyệt đối của con người. Không có đề xuất nào tự động sửa mã nguồn vận hành hoặc cho phép mô hình tự chốt quyết định.",
+  "decision": {
+    "label": "Bước tiếp theo cho người đánh giá",
+    "text": "Xem xét từng đề xuất P1–P6 theo rủi ro và phạm vi tệp; mọi đề xuất được chọn cần đi qua quy trình quyết định approved trước khi triển khai ngoài luồng."
+  },
+  "stats": [
+    {
+      "value": "6",
+      "label": "Đề xuất cải tiến (P1–P6)",
+      "note": "Chỉ mang tính khuyến nghị cho người duyệt",
+      "refs": ["s15"]
+    },
+    {
+      "value": "3",
+      "label": "Đề xuất thuần quy trình / tài liệu",
+      "note": "P3, P4, P5 không sửa mã nguồn .harness/lib/",
+      "refs": ["s18", "s19", "s20"]
+    },
+    {
+      "value": "0",
+      "label": "Tệp vận hành AWR bị sửa trong T-0001",
+      "note": "Chỉ thêm 1 dòng .gitignore và báo cáo",
+      "refs": ["s1", "s24"]
+    }
+  ],
+  "findings": [
+    {
+      "text": "AWR và harness2 cùng dùng trạng thái dạng tệp nối thêm, cổng chuyển trạng thái rõ ràng và bộ nhớ xuyên tác vụ, nhưng khác nhau ở quyền tự chủ.",
+      "kind": "fact",
+      "refs": ["s2", "s12", "s13"]
+    },
+    {
+      "text": "AWR không sao chép vòng lặp tự sửa harness hay mô hình tự chấm chọn từ harness2 vì trái nguyên tắc mọi hành động chỉ có hiệu lực khi người duyệt.",
+      "kind": "fact",
+      "refs": ["s14"]
+    },
+    {
+      "text": "P1 và P2 nhắm vào hai khoảng trống trong mã nguồn: chưa có chỉ mục bài học từ tác vụ done và chưa kiểm tra sự tồn tại của tệp sản phẩm trong Evidence.",
+      "kind": "fact",
+      "refs": ["s16", "s17"]
+    },
+    {
+      "text": "P3, P4 và P5 chuẩn hóa hợp đồng bộ thực thi, mẫu so sánh phương án cho người duyệt và quy tắc lưu mã commit trước khi xóa .git.",
+      "kind": "fact",
+      "refs": ["s18", "s19", "s20"]
+    },
+    {
+      "text": "P6 bổ sung kiểm tra mức cảnh báo nhằm phát hiện chỉnh sửa thủ công tệp sinh tự động hoặc chèn giả khối Decisions Applied.",
+      "kind": "fact",
+      "refs": ["s21"]
+    }
+  ],
+  "insights": [
+    {
+      "id": "keep-vs-drop",
+      "title": "AWR mượn kỷ luật bằng chứng từ harness2 nhưng loại bỏ cơ chế tự sửa và tự chọn",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "Hai hệ thống có cùng cấu trúc nền: tệp trạng thái nối thêm, khóa đặc tả bằng hàm băm (`spec_sha256` ở AWR) và cơ quan bên ngoài giữ quyền xác thực cuối.\n\nTuy nhiên, AWR kiên quyết không sao chép vòng lặp tự sửa `harness2` trong lúc làm việc, mô hình làm giám khảo, hay hạ tầng chạy `k` rollout song song vì xung đột với mô hình quản trị do con người làm cổng.",
+      "so_what": "Mọi cải tiến đề xuất cho AWR chỉ nhằm tăng chất lượng bằng chứng và khả năng tái sử dụng tri thức mà không làm yếu cổng phê duyệt.",
+      "evidence": [
+        { "text": "Hợp đồng sản phẩm AWR nêu rõ không có hành động nào của agent có hiệu lực cho tới khi con người phê duyệt quyết định đằng sau nó.", "refs": ["s11", "s14"] },
+        { "text": "AWR không có benchmark hay điểm số để rò rỉ, nên không cần danh sách từ khóa chống lộ đáp án của harness2.", "refs": ["s13", "s14"] }
+      ]
+    },
+    {
+      "id": "p1-lessons",
+      "title": "P1 đóng vòng lặp tri thức xuyên tác vụ bằng quyết định nháp review và chỉ mục bài học chỉ đọc",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "Hiện nay bằng chứng của các tác vụ `done` nằm rải rác trong từng `## Evidence` và chưa được tổng hợp cho các phiên sau. P1 đề xuất chưng cất bài học có bằng chứng từ `## Evidence` thành quyết định nháp ở trạng thái `review` qua lệnh `propose-decision`.\n\nSong song đó, CLI sẽ tự sinh một chỉ mục chỉ đọc (như `tasks/LESSONS.md`) và gợi ý các quyết định liên quan theo thẻ, nhưng agent vẫn tự khai báo `consult`.",
+      "diagram": {
+        "type": "flow",
+        "title": "Cách P1 tái sử dụng bài học sau khi xong tác vụ mà không vượt cổng con người",
+        "kind": "fact",
+        "refs": ["s16"],
+        "nodes": [
+          { "id": "done", "label": "Tác vụ done", "sub": "chứa ## Evidence", "col": 0, "row": 0 },
+          { "id": "draft", "label": "propose-decision", "sub": "tạo quyết định review", "col": 1, "row": 0 },
+          { "id": "human", "label": "Con người duyệt", "sub": "web control plane", "col": 2, "row": 0, "shape": "pill", "tone": "good" },
+          { "id": "idx", "label": "Chỉ mục LESSONS.md", "sub": "CLI sinh chỉ đọc", "col": 1, "row": 1, "shape": "store" },
+          { "id": "next", "label": "Phiên boot/consult sau", "sub": "gợi ý theo thẻ", "col": 3, "row": 0.5 }
+        ],
+        "edges": [
+          { "from": "done", "to": "draft", "label": "chưng cất bài học" },
+          { "from": "draft", "to": "human", "label": "chờ duyệt bắt buộc" },
+          { "from": "done", "to": "idx", "style": "dashed", "label": "cập nhật chỉ mục" },
+          { "from": "human", "to": "next", "style": "dashed", "label": "quyết định approved" },
+          { "from": "idx", "to": "next", "style": "dashed", "label": "gợi ý tham khảo" }
+        ],
+        "steps": [
+          {
+            "caption": "Sau khi hoàn tất tác vụ, agent chưng cất bài học từ ## Evidence thành một quyết định nháp qua propose-decision.",
+            "show": ["done", "done>draft", "draft"],
+            "refs": ["s16"]
+          },
+          {
+            "caption": "Quyết định nháp nằm ở trạng thái review và chưa có hiệu lực cho tới khi con người phê duyệt trên giao diện web.",
+            "show": ["draft>human", "human"],
+            "pulse": ["human"],
+            "refs": ["s16"]
+          },
+          {
+            "caption": "CLI đồng thời cập nhật chỉ mục chỉ đọc LESSONS.md để gợi ý theo thẻ cho các phiên boot và consult tiếp theo.",
+            "show": ["done>idx", "idx", "idx>next", "human>next", "next"],
+            "refs": ["s16"]
+          }
+        ]
+      },
+      "so_what": "Tác vụ sau học được kinh nghiệm thực tế từ tác vụ trước mà vẫn giữ nguyên nguyên tắc CLI không tự quyết định mức độ liên quan.",
+      "evidence": [
+        { "text": "Hàm `proposeDecision` hiện chỉ tạo quyết định ở trạng thái `review` và từ chối cờ `--approved`.", "refs": ["s11", "s16"] },
+        { "text": "P1 tránh tự động gắn `depends_on` để không vi phạm thiết kế của `consult.mjs`.", "refs": ["s16"] }
+      ],
+      "next": "Thảo luận phạm vi hook sau `complete` trong `.harness/lib/lifecycle.mjs` và định dạng chỉ mục trong `wiki.mjs`."
+    },
+    {
+      "id": "p2-evidence",
+      "title": "P2 nâng cấp Evidence từ văn bản tự do thành manifest kiểm tra được tệp sản phẩm và sự kiện nối thêm",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "`evidenceCheck` hiện tại kiểm tra văn bản có nội dung thực chất và ảnh tham chiếu có tồn tại, nhưng chưa kiểm tra sự tồn tại của tệp sản phẩm như `report.md`. Hàm `appendSection` cũng chưa ghi sự kiện vào `events.jsonl`.\n\nP2 đề xuất thêm manifest tùy chọn (dạng khối mã hoặc `evidence.json`), dùng `resolveInside` kiểm tra tệp sản phẩm được dẫn, và tùy chọn ghi sự kiện `evidence.appended` / `unplanned.appended`.",
+      "so_what": "Tăng độ tin cậy kiểm toán bằng máy mà không làm gãy các báo cáo `Evidence` dạng tự do cũ nhờ lộ trình triển khai mức cảnh báo trước.",
+      "evidence": [
+        { "text": "`EVENT_TYPES` trong `events.mjs` hiện chưa có loại sự kiện cho thao tác nối thêm `appendSection`.", "refs": ["s17"] },
+        { "text": "Có thể lưu mã băm `sha256` của tệp sản phẩm chính vào dữ liệu sự kiện `task.completed`.", "refs": ["s17"] }
+      ]
+    },
+    {
+      "id": "p3-p4-p5",
+      "title": "P3, P4 và P5 vá lỗ hổng quy trình mà không cần sửa cổng kiểm soát .harness/lib/",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "Ba đề xuất này tập trung vào tài liệu và playbook kỹ năng (`.agents/skills/`): P3 ghi rõ hợp đồng bộ thực thi (cách định danh phiên, chuỗi lệnh, mã thoát) vào `PROTOCOL.md`; P4 chuẩn hóa mẫu trình bày `2–N` phương án kèm ưu nhược điểm cho tác vụ nghiên cứu; P5 yêu cầu ghi lại URL, mã commit và ngày clone trước khi xóa `.git`.",
+      "so_what": "Chi phí triển khai thấp, rủi ro hỏng cổng kiểm soát gần như bằng không, và giải quyết ngay lỗ hổng mất mã commit gốc xảy ra ở chính T-0001.",
+      "evidence": [
+        { "text": "T-0001 đã xóa `.git` của bản sao `harness2` theo Bước 1 kế hoạch trước khi ghi lại mã commit nguồn.", "refs": ["s3", "s20"] },
+        { "text": "P3 khuyến nghị bổ sung tài liệu trước, chưa cần trừu tượng hóa schema khi mới có một bộ thực thi hoạt động.", "refs": ["s18"] }
+      ]
+    },
+    {
+      "id": "p6-boundary",
+      "title": "P6 thêm cảnh báo phát hiện giả mạo hoặc sửa tay các tệp sinh tự động như wiki/index.md",
+      "kind": "fact",
+      "confidence": "medium",
+      "body": "AWR bảo vệ tính toàn vẹn bằng cấu trúc và mã băm, nhưng `reconcileEvents` khi bù sự kiện chưa báo hiệu nếu tệp sinh tự động bị sửa tay hoặc `Evidence` cố chèn giả khối `## Decisions Applied`.\n\nP6 đề xuất thêm kiểm tra chỉ mức cảnh báo trong `validate` và `reindex`, giữ ở mức khuyến nghị để tránh báo giả với tài liệu hợp lệ.",
+      "so_what": "Phát hiện sớm sai lệch vô tình trên các tệp cấm sửa tay mà không gây cản trở cho cộng tác thông thường.",
+      "evidence": [
+        { "text": "`complete` luôn tự ghi đè `## Decisions Applied`, nên giá trị gia tăng của P6 là phát hiện sớm ở mức cảnh báo.", "refs": ["s21"] }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "proposals-table",
+      "title": "Bảng tổng hợp 6 đề xuất P1–P6: sửa gì, rủi ro gì và chạm tới tệp nào?",
+      "summary": "P3, P4, P5 chỉ sửa tài liệu và kỹ năng; P1, P2, P6 chạm vào .harness/lib/ nhưng đều giữ nguyên cổng phê duyệt con người.",
+      "open": true,
+      "items": [
+        {
+          "title": "Nhóm quy trình (P3, P4, P5) có thể áp dụng ngay với rủi ro thấp nhất",
+          "text": "Cả ba đề xuất chỉ cập nhật `PROTOCOL.md`, `AGENTS.md` và các tệp `SKILL.md` mà không thay đổi bất kỳ cổng chuyển trạng thái nào.",
+          "kind": "fact",
+          "refs": ["s18", "s19", "s20"]
+        },
+        {
+          "title": "Nhóm mã nguồn (P1, P2, P6) mở rộng khả năng truy vết và kiểm tra",
+          "text": "P1 và P2 bổ sung chỉ mục bài học, kiểm tra tệp sản phẩm và sự kiện nối thêm; P6 thêm cảnh báo sửa tay tệp sinh tự động.",
+          "kind": "fact",
+          "refs": ["s16", "s17", "s21"]
+        }
+      ],
+      "table": {
+        "title": "Tổng hợp 6 đề xuất cải tiến AWR (đọc cột Phạm vi tệp để ước lượng công việc)",
+        "columns": [
+          { "key": "id", "label": "Mã" },
+          { "key": "goal", "label": "Thay đổi đề xuất" },
+          { "key": "risk", "label": "Rủi ro chính" },
+          { "key": "scope", "label": "Phạm vi tệp dự kiến" },
+          { "key": "code", "label": "Sửa .harness/lib/?" }
+        ],
+        "rows": [
+          ["P1", "Chưng cất bài học thành quyết định review + chỉ mục LESSONS.md", "Bài học sai hoặc trùng lặp nếu duyệt ẩu", "lifecycle.mjs, wiki.mjs, harness.mjs, skills", "Có"],
+          ["P2", "Manifest bằng chứng, kiểm tra tệp sản phẩm, sự kiện append", "Từ chối nhầm Evidence cũ nếu ép chặt sớm", "sections.mjs, validate.mjs, lifecycle.mjs, events.mjs", "Có"],
+          ["P3", "Tài liệu hóa hợp đồng bộ thực thi trong PROTOCOL.md", "Trừu tượng hóa thừa nếu thêm schema sớm", "PROTOCOL.md, AGENTS.md", "Không (ưu tiên tài liệu)"],
+          ["P4", "Mẫu trình bày 2–N phương án so sánh cho tác vụ nghiên cứu", "Người đọc hiểu nhầm khuyến nghị là đã duyệt", "awr-plan, awr-work, awr-task SKILL.md", "Không"],
+          ["P5", "Ghi URL, commit hash và ngày clone trước khi xóa .git", "Rất thấp (chỉ là quy ước tài liệu)", "awr-plan, awr-work SKILL.md, PROTOCOL.md", "Không"],
+          ["P6", "Cảnh báo sửa tay tệp sinh tự động hoặc giả Decisions Applied", "Báo động giả gây nhiễu cho Evidence tự do", "validate.mjs, wiki.mjs, events.mjs", "Có (chỉ cảnh báo)"]
+        ]
+      }
+    },
+    {
+      "id": "awr-vs-harness2",
+      "title": "Tại sao AWR không áp dụng bộ chọn mù và vòng lặp tự sửa của harness2?",
+      "summary": "AWR đặt con người làm cổng phê duyệt duy nhất, không dùng mô hình làm giám khảo hay tự sửa mã vận hành trong lúc chạy.",
+      "items": [
+        {
+          "title": "Quyền phê duyệt chỉ thuộc về con người trên giao diện web",
+          "text": "CLI của AWR từ chối lệnh `approve` và `deprecate` với mã thoát 3; chỉ `.harness/server.mjs` mới gọi các hàm phê duyệt.",
+          "kind": "fact",
+          "refs": ["s11"]
+        },
+        {
+          "title": "Không dùng mô hình tự chấm điểm hay tự sửa mã vận hành",
+          "text": "Nếu để agent tự chọn phương án tốt nhất hoặc tự sửa `.harness/lib/` trong một tác vụ, AWR sẽ phá vỡ cam kết không hành động nào có hiệu lực trước khi người duyệt.",
+          "kind": "fact",
+          "refs": ["s13", "s14"]
+        }
+      ]
+    },
+    {
+      "id": "p1-p2-detail",
+      "title": "P1 và P2 hoạt động cụ thể ra sao để không làm gãy quy trình cũ?",
+      "summary": "P1 chỉ gợi ý quyết định theo thẻ thay vì tự khai báo, còn P2 triển khai kiểm tra manifest theo chế độ cảnh báo trước.",
+      "items": [
+        {
+          "title": "Gợi ý theo thẻ của P1 không tự động khai báo consult",
+          "text": "Lệnh `boot` và `show` chỉ hiển thị danh sách quyết định liên quan theo thẻ để tham khảo; các quyết định đính kèm trực tiếp vào tác vụ vẫn là bắt buộc.",
+          "kind": "fact",
+          "refs": ["s16"]
+        },
+        {
+          "title": "P2 dùng hàm resolveInside và lộ trình cảnh báo trước",
+          "text": "Kiểm tra tồn tại tệp sản phẩm dùng chung bộ bảo vệ đường dẫn `resolveInside` như ảnh, và chạy ở mức cảnh báo hoặc tùy chọn trước khi chặn `complete`.",
+          "kind": "fact",
+          "refs": ["s17"]
+        }
+      ]
+    },
+    {
+      "id": "p5-provenance",
+      "title": "Vì sao T-0001 mất mã commit gốc của harness2 và P5 khắc phục thế nào?",
+      "summary": "Bước 1 của T-0001 yêu cầu xóa .git sau khi clone nông mà chưa lưu commit hash; P5 yêu cầu ghi nhận thông tin nguồn trước khi xóa.",
+      "items": [
+        {
+          "title": "Ghi nhận nguồn trước khi xóa thư mục .git lồng nhau",
+          "text": "P5 quy định mọi tác vụ clone kho mã ngoài phải ghi URL từ xa, mã commit đã giải mã và ngày clone vào Evidence hoặc tệp `SOURCE.md` trước khi xóa `.git`.",
+          "kind": "fact",
+          "refs": ["s20"]
+        }
+      ],
+      "examples": [
+        {
+          "title": "Trường hợp thực tế trong chính T-0001",
+          "text": "T-0001 chạy `git clone --depth 1 https://github.com/google-research/harness2 tasks/T-0001/harness2` rồi xóa `.git` theo Bước 1 kế hoạch và thêm dòng bỏ qua vào `.gitignore`. Vì chưa ghi lại commit hash trước khi xóa, báo cáo phải nêu rõ khoảng trống nguồn gốc này và chỉ trích dẫn các tệp đã đọc trong cây làm việc.",
+          "kind": "fact",
+          "refs": ["s3", "s20"]
+        }
+      ]
+    }
+  ],
+  "caveats": [
+    {
+      "type": "assumption",
+      "text": "Các đề xuất P1–P6 chỉ là khuyến nghị cho con người xem xét; chưa có đề xuất nào được phê duyệt hay triển khai trong mã nguồn AWR.",
+      "refs": ["s1", "s15"]
+    },
+    {
+      "type": "gap",
+      "text": "Kho `harness2` được clone nông và xóa `.git` trước khi lưu mã commit, nên việc đối chiếu chỉ dựa trên cây làm việc hiện tại.",
+      "refs": ["s3", "s20", "s24"]
+    },
+    {
+      "type": "limit",
+      "text": "Các tệp `.harness/lib/store.mjs`, `paths.mjs`, `frontmatter.mjs`, `metrics.mjs` và `.harness/server.mjs` chỉ được kiểm chứng qua điểm import/gọi hàm chứ chưa đọc từng dòng.",
+      "refs": ["s23"]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "AWR",
+      "full": "agent-work-runtime",
+      "definition": "Hệ thống điều phối công việc cho agent đặt con người làm cổng phê duyệt mọi quyết định có hiệu lực."
+    },
+    {
+      "term": "harness2",
+      "definition": "Khung tối ưu hóa harness tự động của Google Research được dùng để đối chiếu và rút ra các đề xuất cho AWR."
+    },
+    {
+      "term": "propose-decision",
+      "aliases": ["proposeDecision"],
+      "definition": "Lệnh CLI cho phép agent đề xuất quyết định mới ở trạng thái review và chuyển tác vụ sang blocked để chờ người duyệt."
+    },
+    {
+      "term": "consult",
+      "definition": "Bước khai báo các quyết định đã phê duyệt mà phiên làm việc đã đọc và áp dụng trước khi nhận hoặc hoàn tất tác vụ."
+    },
+    {
+      "term": "Evidence",
+      "definition": "Mục cuối cùng của tác vụ lưu bằng chứng thực thi (lệnh đã chạy, đầu ra, tệp tạo ra) để con người kiểm tra."
+    },
+    {
+      "term": "Decisions Applied",
+      "definition": "Mục do lệnh complete tự động ghi vào tác vụ để liệt kê các quyết định đã được áp dụng."
+    },
+    {
+      "term": "spec_sha256",
+      "definition": "Mã băm SHA-256 khóa phần đặc tả và kế hoạch của tác vụ kể từ lúc claim để ngăn sửa đổi ngầm."
+    },
+    {
+      "term": "resolveInside",
+      "definition": "Hàm kiểm tra đường dẫn trong sections.mjs đảm bảo tệp tham chiếu nằm gọn trong thư mục tác vụ."
+    },
+    {
+      "term": "events.jsonl",
+      "definition": "Nhật ký sự kiện chỉ nối thêm ghi lại mọi thay đổi trạng thái hợp lệ của AWR."
+    },
+    {
+      "term": "CLI",
+      "full": "Command-Line Interface",
+      "definition": "Giao diện dòng lệnh (`.harness/bin/harness.mjs`) mà agent dùng để tương tác với AWR."
+    },
+    {
+      "term": "LESSONS.md",
+      "aliases": ["LESSONS"],
+      "definition": "Chỉ mục chỉ đọc do CLI sinh ra (theo đề xuất P1) để tổng hợp bài học từ các tác vụ đã hoàn tất."
+    },
+    {
+      "term": "URL",
+      "full": "Uniform Resource Locator",
+      "definition": "Địa chỉ định vị tài nguyên, dùng để ghi nhận nguồn gốc kho mã từ xa trong đề xuất P5."
+    },
+    {
+      "term": "AGENTS.md",
+      "definition": "Tệp Markdown chứa hướng dẫn dự án dành cho AI coding agent.",
+      "sources": [
+        { "label": "Claude Code docs: Memory", "url": "https://code.claude.com/docs/en/memory#agents-md" },
+        { "label": "AGENTS.md", "url": "https://agents.md" },
+        { "label": "Addy Osmani: AGENTS.md", "url": "https://addyosmani.com/agents/15-agents-md/" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Plugin",
+      "definition": "Gói mở rộng gồm skill, hook, subagent hoặc mã chạy trong vòng lặp công cụ của agent.",
+      "sources": [
+        { "label": "Claude Code docs: Plugins", "url": "https://code.claude.com/docs/en/plugins/overview" },
+        { "label": "OpenAI Codex docs: Plugins", "url": "https://developers.openai.com/codex/plugins" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Session",
+      "definition": "Một phiên làm việc gắn với thư mục hiện tại, có cửa sổ ngữ cảnh và lịch sử hội thoại riêng.",
+      "sources": [
+        { "label": "Claude Code docs: How Claude Code works", "url": "https://code.claude.com/docs/en/how-claude-code-works#work-with-sessions" },
+        { "label": "OpenAI Codex docs: CLI features (resume, fork)", "url": "https://developers.openai.com/codex/cli/features" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Skill",
+      "definition": "Tệp SKILL.md chứa hướng dẫn, kiến thức hoặc quy trình mà agent nạp vào bộ công cụ khi phù hợp.",
+      "sources": [
+        { "label": "Claude Code docs: Extend Claude with skills", "url": "https://code.claude.com/docs/en/skills" },
+        { "label": "Agent Skills specification", "url": "https://agentskills.io/specification" },
+        { "label": "OpenAI Codex docs: Agent Skills", "url": "https://developers.openai.com/codex/skills" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Subagent",
+      "definition": "Agent phụ chuyên biệt chạy trong cửa sổ ngữ cảnh riêng với system prompt và quyền hạn độc lập.",
+      "sources": [
+        { "label": "Claude Code docs: Create custom subagents", "url": "https://code.claude.com/docs/en/sub-agents" },
+        { "label": "OpenAI Codex docs: Subagents", "url": "https://developers.openai.com/codex/concepts/subagents" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "System prompt",
+      "definition": "Chỉ dẫn gửi trước cuộc hội thoại trong mỗi yêu cầu để quy định cách agent dùng công cụ và trả lời.",
+      "sources": [
+        { "label": "Claude Code docs: CLI reference", "url": "https://code.claude.com/docs/en/cli-reference#system-prompt-flags" },
+        { "label": "BytePlus: What is a system prompt?", "url": "https://www.byteplus.com/en/what-is/system-prompt" }
+      ],
+      "from": "UtilKits Glossary"
+    }
+  ],
+  "source": {
+    "include": "report.source.json"
+  }
+}

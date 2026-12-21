@@ -1,0 +1,483 @@
+{
+  "meta": {
+    "title": "harness2 tự động tối ưu hóa harness qua hai vòng lặp đệ quy mà không đổi trọng số mô hình",
+    "subtitle": "Bản trình bày kiến trúc google-research/harness2 từ báo cáo T-0001, tập trung vào giao thức lõi, 8 thành phần c1–c8, chu trình Propose–Probe–Compose và thư viện kinh nghiệm.",
+    "language": "vi",
+    "generated": "2026-12-21",
+    "audit": {
+      "claims": 22,
+      "changed": 0,
+      "note": "Tất cả 22 nhận định (tldr, 5 findings, 4 insights, 12 mục và ví dụ tầng 3) đã được đối chiếu trực tiếp với s1–s10, s22, s24 và tbl1 trong report.source.json."
+    },
+    "source": {
+      "name": "tasks/T-0001/report.md",
+      "kind": "Báo cáo nghiên cứu kiến trúc (T-0001)",
+      "date": "2026-12-20"
+    }
+  },
+  "tldr": "harness2 giữ cố định trọng số mô hình và tự động sửa hệ thống harness quanh mô hình (c1–c8) dựa trên bằng chứng rollout thực tế. Hệ thống kết hợp vòng lặp cấp tác vụ (Propose–Probe–Compose) với 4k rollout và 3k phiên cải tiến, cùng vòng lặp cấp hệ thống qua thư viện kinh nghiệm theo từng miền. Bộ đề xuất và bộ chọn mù bị tách hoàn toàn khỏi điểm số chấm bài.",
+  "decision": {
+    "label": "Nguyên tắc thiết kế cốt lõi",
+    "text": "Mọi đề xuất sửa harness đều phải qua kiểm tra bề mặt c1–c8, không được thấy điểm số chấm bài, và chỉ được chọn mù từ đầu ra thực tế."
+  },
+  "stats": [
+    {
+      "value": "8",
+      "label": "Thành phần chỉnh sửa (c1–c8)",
+      "note": "4 tệp luôn bật cùng subagent, skill, script và plugin",
+      "refs": ["s6", "tbl1"]
+    },
+    {
+      "value": "24_000",
+      "label": "Giới hạn ký tự luôn bật",
+      "note": "always_on_max trên bề mặt OpenCode",
+      "refs": ["s6"]
+    },
+    {
+      "value": "4k / 3k",
+      "label": "Ngân sách mỗi tác vụ",
+      "note": "4k rollout và 3k phiên cải tiến theo Ledger",
+      "refs": ["s7"]
+    },
+    {
+      "value": "2",
+      "label": "Số lần thử mỗi bước đề xuất",
+      "note": "STAGE_ATTEMPTS = 2 trước khi hoàn nguyên",
+      "refs": ["s7"]
+    }
+  ],
+  "findings": [
+    {
+      "text": "Kiến trúc tách biệt 3 lớp: phương pháp (`core/`), bộ thực thi (`substrate/`), và bộ thử nghiệm (`benchmarks/`).",
+      "kind": "fact",
+      "refs": ["s5"]
+    },
+    {
+      "text": "Bề mặt chỉnh sửa c1–c8 dùng hợp đồng \"bỏ sót là kế thừa\" và hoàn nguyên về harness hiện tại nếu thất bại sau 2 lần thử.",
+      "kind": "fact",
+      "refs": ["s6", "s7"]
+    },
+    {
+      "text": "Chu trình Propose–Probe–Compose chạy theo 2 chế độ: mở rộng chiều ngang (`agg`, song song) hoặc chiều sâu (`seq`, tuần tự).",
+      "kind": "fact",
+      "refs": ["s7"]
+    },
+    {
+      "text": "Bộ đề xuất, bộ tổng hợp và bộ chọn mù bị chặn thấy điểm số chấm bài qua lớp `RunView` và các bộ kiểm tra rò rỉ dữ liệu.",
+      "kind": "fact",
+      "refs": ["s8"]
+    },
+    {
+      "text": "Sau khi chọn ứng viên, hệ thống chưng cất bài học (`cue`, `lesson`, `evidence`, `confidence`) vào thư viện `Library` theo từng miền để dùng cho tác vụ sau.",
+      "kind": "fact",
+      "refs": ["s9"]
+    }
+  ],
+  "diagram": {
+    "type": "flow",
+    "title": "Hai vòng lặp của harness2 vận hành thế nào mà không lộ điểm số?",
+    "kind": "fact",
+    "refs": ["s5", "s7", "s8", "s9"],
+    "nodes": [
+      { "id": "lib", "label": "Thư viện Library", "sub": "INDEX.md + cây harness", "col": 0, "row": 0, "shape": "store" },
+      { "id": "prop", "label": "Propose (INV/DOM)", "sub": "tối đa 2 lần thử", "col": 1, "row": 0 },
+      { "id": "probe", "label": "Probe (4k rollout)", "sub": "RunView không điểm", "col": 2, "row": 0 },
+      { "id": "comp", "label": "Compose (agg/seq)", "sub": "tổng hợp đối chiếu", "col": 3, "row": 0 },
+      { "id": "sel", "label": "Chọn mù (A, B...)", "sub": "chốt 1 ứng viên", "col": 4, "row": 0, "shape": "pill" },
+      { "id": "judge", "label": "Chấm điểm ngoại tuyến", "sub": "core.judge sau khi chốt", "col": 2, "row": 1, "shape": "external", "tone": "muted" }
+    ],
+    "edges": [
+      { "from": "lib", "to": "prop", "style": "dashed", "label": "kinh nghiệm cùng miền" },
+      { "from": "prop", "to": "probe", "label": "cây c1–c8 hợp lệ" },
+      { "from": "probe", "to": "comp", "label": "quỹ đạo thực thi" },
+      { "from": "comp", "to": "sel", "label": "k ứng viên cuối" },
+      { "from": "sel", "to": "lib", "style": "dashed", "label": "cây đã chọn + bài học" },
+      { "from": "sel", "to": "judge", "style": "dashed", "label": "đánh giá sau" },
+      { "from": "judge", "to": "prop", "blocked": true, "label": "chặn rò rỉ điểm" }
+    ],
+    "steps": [
+      {
+        "caption": "Phiên đề xuất nhận cây harness hiện tại và kinh nghiệm cùng miền từ Library để tạo biến thể INV và DOM.",
+        "show": ["lib", "lib>prop", "prop"],
+        "refs": ["s7", "s9"]
+      },
+      {
+        "caption": "Mỗi biến thể hợp lệ được chạy thử (Probe) qua substrate để thu thập quỹ đạo và đầu ra thực tế mà không kèm điểm số.",
+        "show": ["prop>probe", "probe"],
+        "refs": ["s7", "s8"]
+      },
+      {
+        "caption": "Bộ tổng hợp (Compose) đối chiếu bằng chứng giữa các lần chạy thử để ghép thành k ứng viên cuối.",
+        "show": ["probe>comp", "comp"],
+        "refs": ["s7"]
+      },
+      {
+        "caption": "Bộ chọn mù đánh giá các đầu ra đã ẩn danh để chốt một ứng viên rồi chưng cất bài học lưu ngược lại Library.",
+        "show": ["comp>sel", "sel", "sel>lib"],
+        "refs": ["s8", "s9"]
+      },
+      {
+        "caption": "Bộ chấm điểm core.judge chỉ chạy ngoại tuyến sau khi đã chốt; mọi luồng điểm số quay ngược vào vòng đề xuất đều bị chặn.",
+        "show": ["sel>judge", "judge", "judge>prop"],
+        "pulse": ["judge"],
+        "refs": ["s5", "s8"]
+      }
+    ]
+  },
+  "insights": [
+    {
+      "id": "seams",
+      "title": "Tách biệt 3 lớp giúp thay đổi bộ thực thi mà không sửa thuật toán tối ưu",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "`harness2/core/spec.py` tách rõ phương pháp (`recursion`, `prompts`, `selection`, `library`), bộ thực thi (`Substrate`) và bộ thử nghiệm (`BenchmarkAdapter`).\n\nHiện có hai bộ thực thi là `OpencodeSubstrate` (`oc`) và `CodexSubstrate`, cùng một kênh riêng (`ChannelSpec`) cho mô hình đề xuất và chọn lọc.",
+      "so_what": "Các nhóm có thể gắn thêm bộ thử nghiệm hoặc đổi framework agent bằng cách cài đặt giao thức mà không đụng vào vòng lặp tối ưu.",
+      "evidence": [
+        { "text": "Giao thức `Substrate` gồm `surface`, `materialise`, `execute`, `read_trajectory` và `preflight`.", "refs": ["s5"] },
+        { "text": "`BenchmarkAdapter.score` chỉ được `core.judge` gọi sau khi quá trình chọn lựa đã chốt.", "refs": ["s5"] }
+      ],
+      "next": "Khi tích hợp framework mới, chỉ cần triển khai giao thức `Substrate` và khai báo `SurfaceSpec` tương ứng."
+    },
+    {
+      "id": "surface",
+      "title": "Bề mặt c1–c8 kiểm soát chặt ngữ cảnh luôn bật và hỗ trợ thực thi bằng plugin",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "Bề mặt chỉnh sửa của mô hình là một ánh xạ `Tree` gồm 8 thành phần c1–c8. Bốn tệp c1–c4 luôn được nạp vào ngữ cảnh với trần `24_000` ký tự để tránh chiếm dụng ngân sách đầu ra của mô hình.\n\nThành phần c8 (`plugin/<name>.ts`) chạy bên trong vòng lặp công cụ, là điểm duy nhất ép buộc được quy tắc mà mô hình không thể tự bỏ qua.",
+      "so_what": "Việc tách ranh giới `Tree` ngăn mô hình sửa nhầm tệp ngoài phạm vi hoặc làm phình ngữ cảnh hệ thống.",
+      "evidence": [
+        { "text": "`OPENCODE_SURFACE` đặt `always_on_max = 24_000` cho `systemprompt.md`, `guardrails.md`, `LongTermMEMORY.md` và `tool_guidance.md`.", "refs": ["s6", "tbl1"] },
+        { "text": "`tree.validate` tổng hợp mọi lỗi (vượt trần ký tự, thiếu frontmatter, script lỗi biên dịch) làm phản hồi cho lần thử lại.", "refs": ["s6"] }
+      ]
+    },
+    {
+      "id": "ppc",
+      "title": "Hai chế độ agg và seq đánh đổi giữa chiều rộng tìm kiếm và chiều sâu kế thừa",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "Trong mỗi vòng, hệ thống tạo đề xuất theo hai trục: `INV` (quy tắc tổng quát) và `DOM` (đặc thù miền). Ở chế độ song song (`agg`), `2k` ứng viên chạy độc lập từ cùng một tập gốc rồi tổng hợp thành `k` bản cuối.\n\nỞ chế độ tuần tự (`seq`), hệ thống chạy `k` lượt nối tiếp nhau và mang bản tổng hợp của lượt trước làm nền cho lượt sau.",
+      "diagram": {
+        "type": "compare",
+        "title": "Khác biệt luồng dữ liệu giữa chế độ song song (agg) và tuần tự (seq)",
+        "kind": "fact",
+        "refs": ["s7"],
+        "note": "Độ dày nét vẽ mang tính minh họa định tính cho việc gom nhiều ứng viên ở agg và truyền tiếp qua từng vòng ở seq.",
+        "nodes": [
+          { "id": "base", "label": "Bản gốc", "col": 0, "row": 0 },
+          { "id": "cand", "label": "Ứng viên INV/DOM", "col": 1, "row": 0 },
+          { "id": "comp", "label": "Tổng hợp c{t}/agg{i}", "col": 2, "row": 0 },
+          { "id": "pool", "label": "Tập chọn mù (k bản)", "col": 3, "row": 0 }
+        ],
+        "states": [
+          {
+            "label": "Song song (agg)",
+            "caption": "2k ứng viên độc lập chạy từ cùng bản gốc, sau đó tạo k bản tổng hợp agg1..aggk độc lập.",
+            "highlight": ["cand", "comp"],
+            "edges": [
+              { "from": "base", "to": "cand", "weight": 0.9, "label": "2k nhánh i.i.d." },
+              { "from": "cand", "to": "comp", "weight": 0.8, "label": "k lần tổng hợp" },
+              { "from": "comp", "to": "pool", "weight": 0.7, "label": "agg1..aggk" }
+            ],
+            "refs": ["s7"]
+          },
+          {
+            "label": "Tuần tự (seq)",
+            "caption": "k lượt nối tiếp: bản tổng hợp c{t} của lượt trước trở thành harness nền cho lượt sau.",
+            "highlight": ["comp", "base"],
+            "edges": [
+              { "from": "base", "to": "cand", "weight": 0.5, "label": "inv{t} / dom{t}" },
+              { "from": "cand", "to": "comp", "weight": 0.6, "label": "compose_round" },
+              { "from": "comp", "to": "base", "weight": 0.9, "label": "kế thừa sang lượt t+1" },
+              { "from": "comp", "to": "pool", "weight": 0.7, "label": "c1..ck" }
+            ],
+            "refs": ["s7"]
+          }
+        ]
+      },
+      "so_what": "Cả hai chế độ đều giữ nguyên tổng chi phí `4k` rollout và `3k` phiên cải tiến nhưng phân bổ ngân sách cho hai chiến lược khám phá khác nhau.",
+      "evidence": [
+        { "text": "`Ledger.assert_identity` kiểm tra đúng `4k` rollout và `3k` phiên, báo lỗi nếu trùng nhãn ghi đè.", "refs": ["s7"] },
+        { "text": "`harness_tree.diversity` đo độ đa dạng từng cặp bằng Jaccard theo dòng để phát hiện hội tụ sớm ở chế độ `agg`.", "refs": ["s6", "s7"] }
+      ]
+    },
+    {
+      "id": "blind",
+      "title": "Ranh giới không điểm số ngăn vòng tối ưu gian lận theo bộ chấm điểm",
+      "kind": "fact",
+      "confidence": "high",
+      "body": "`BenchPrompts` cấm các từ khóa đo lường như `benchmark`, `evaluation`, `grader`, `rubric`, `score` trong mô tả tác vụ. Trước khi dữ liệu vào ngữ cảnh mô hình, `context.py` chạy `assert_no_leak_paths` và `assert_no_grader_verdicts`.\n\nKhi chọn ứng viên, `run_selection` trộn ngẫu nhiên thứ tự và gán nhãn ẩn danh `A`, `B` từ đầu ra nguyên vẹn.",
+      "so_what": "Bộ cải tiến buộc phải dựa vào khoảnh khắc cụ thể trong quỹ đạo thực thi thay vì tối ưu mẹo theo đáp án.",
+      "evidence": [
+        { "text": "Docstring của `RunView` nêu rõ lớp này không bao giờ mang điểm số.", "refs": ["s5", "s8"] },
+        { "text": "Nhiệm vụ của bộ đề xuất yêu cầu trích dẫn khoảnh khắc quỹ đạo cụ thể cho mỗi thay đổi.", "refs": ["s8"] }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "components",
+      "title": "8 thành phần c1–c8 gồm những tệp nào và được kiểm tra ra sao?",
+      "summary": "Gồm 4 tệp luôn bật (c1–c4) và 4 thư mục mở rộng (c5–c8), tất cả qua tree.validate trước khi chạy thử.",
+      "open": true,
+      "items": [
+        {
+          "title": "Bốn tệp c1–c4 luôn nạp vào ngữ cảnh mọi lượt gọi",
+          "text": "Gồm `systemprompt.md`, `guardrails.md`, `LongTermMEMORY.md` và `tool_guidance.md` với tổng độ dài tối đa `24_000` ký tự để không bóp nghẹt đầu ra.",
+          "kind": "fact",
+          "refs": ["s6", "tbl1"]
+        },
+        {
+          "title": "Skill c6 được tự động chèn dòng kích hoạt vào guardrails.md",
+          "text": "Hàm `autotrigger` tự thêm tên các skill mới vào `guardrails.md`, nhưng sẽ bỏ qua nếu dòng chèn làm vượt trần ký tự.",
+          "kind": "fact",
+          "refs": ["s6"]
+        },
+        {
+          "title": "Script c7 và plugin c8 chịu kiểm tra biên dịch và schema",
+          "text": "`tree.validate` kiểm tra biên dịch Python cho `scripts/*.py` (trừ 3 tên dành riêng `read_doc.py`, `pack.py`, `unpack.py`) và kiểm tra cấu trúc JSON cho hooks.",
+          "kind": "fact",
+          "refs": ["s6"]
+        }
+      ],
+      "table": {
+        "title": "Bảng 8 thành phần chỉnh sửa trên bề mặt OpenCode (đọc cột Đường dẫn để biết vị trí tệp)",
+        "columns": [
+          { "key": "id", "label": "Mã" },
+          { "key": "name", "label": "Thành phần" },
+          { "key": "path", "label": "Đường dẫn trong OpenCode" },
+          { "key": "role", "label": "Vai trò chính" }
+        ],
+        "rows": [
+          ["c1", "System prompt", "systemprompt.md", "Luôn bật; dựng ngữ cảnh chính"],
+          ["c2", "Guardrails", "guardrails.md", "Luôn bật; quy tắc an toàn và autotrigger"],
+          ["c3", "Memory", "LongTermMEMORY.md", "Luôn bật; bộ nhớ dài hạn trong harness"],
+          ["c4", "Tool guidance", "tool_descriptions/tool_guidance.md", "Luôn bật; hướng dẫn dùng công cụ"],
+          ["c5", "Subagents", "sub_agents/<name>/AGENT.md", "Agent phụ có frontmatter mode và description"],
+          ["c6", "Skills", "skills/<name>/SKILL.md", "Kỹ năng chuyên biệt khớp tên thư mục"],
+          ["c7", "Scripts", "scripts/<name>.py", "Công cụ xác định bằng Python, kiểm tra biên dịch"],
+          ["c8", "Plugins", "plugin/<name>.ts", "Chạy trong vòng lặp công cụ, ép buộc quy tắc"]
+        ]
+      }
+    },
+    {
+      "id": "ppc-budget",
+      "title": "Ngân sách 4k rollout và 3k phiên cải tiến được tính như thế nào?",
+      "summary": "Với tham số k, hệ thống chạy k bản gốc, 2k ứng viên và k bản cuối (tổng 4k rollout) qua 3k phiên đề xuất và tổng hợp.",
+      "items": [
+        {
+          "title": "Công thức 4k rollout và 3k phiên cải tiến là bất biến",
+          "text": "`expected_rollouts(k) = 4k` (gồm `k` bản gốc dùng chung, `2k` ứng viên `INV`/`DOM`, và `k` bản tổng hợp cuối); `expected_sessions(k) = 3k` (`k` phiên `INV`, `k` phiên `DOM`, `k` phiên tổng hợp).",
+          "kind": "fact",
+          "refs": ["s7"]
+        },
+        {
+          "title": "Phiên chọn mù và chưng cất bài học nằm ngoài sổ cái đệ quy",
+          "text": "Sổ cái `Ledger` chỉ đếm các bước trong Propose–Probe–Compose để kiểm tra tính toàn vẹn nhãn và số lượng; `select` và `reflect_adoption` không tính vào `3k`.",
+          "kind": "fact",
+          "refs": ["s7", "s8", "s9"]
+        }
+      ],
+      "examples": [
+        {
+          "title": "Ví dụ minh họa với tham số k = 2",
+          "text": "Với `k = 2`, hệ thống chạy `2` rollout bản gốc, đề xuất `2` nhánh `INV` và `2` nhánh `DOM` (`4` rollout ứng viên), rồi tổng hợp `2` bản cuối (`2` rollout cuối). Tổng cộng `Ledger` ghi đúng `8` rollout (`4 * 2`) và `6` phiên cải tiến (`3 * 2`).",
+          "kind": "inference",
+          "refs": ["s7"]
+        }
+      ]
+    },
+    {
+      "id": "memory-loop",
+      "title": "Thư viện kinh nghiệm Library lưu gì và tránh rò rỉ giữa các miền ra sao?",
+      "summary": "Mỗi miền có thư mục riêng chứa toàn bộ cây harness đã chọn và tệp EXPERIENCE.md, chỉ nạp khi có bài học hợp lệ.",
+      "items": [
+        {
+          "title": "Lưu toàn bộ cây harness thay vì chỉ lưu tóm tắt",
+          "text": "`Library.add` lưu nguyên vẹn cây tệp `harness/<rel>` đã chọn kèm `EXPERIENCE.md` (chứa `cue`, `lesson`, `evidence`, `confidence`), rồi dựng lại `INDEX.md`.",
+          "kind": "fact",
+          "refs": ["s9"]
+        },
+        {
+          "title": "Cô lập theo từng miền, chế độ và lượt chạy",
+          "text": "Cấu trúc `<root>/<run-tag>/<mode>/<domain>/` đảm bảo một phiên đề xuất chỉ thấy bài học của đúng miền đó và đúng tiền tố các tác vụ đã hoàn tất trước đó (`lib.retain`).",
+          "kind": "fact",
+          "refs": ["s9"]
+        }
+      ]
+    },
+    {
+      "id": "resume-drift",
+      "title": "Hệ thống phục hồi khi gián đoạn và phát hiện sai lệch đầu vào như thế nào?",
+      "summary": "Tác vụ chỉ được bỏ qua khi khôi phục nếu summary.json, dấu vân tay đầu vào, dấu vân tay harness và tệp đầu ra đều khớp.",
+      "items": [
+        {
+          "title": "Gộp summary.json an toàn bằng khóa tệp flock",
+          "text": "`_write_summary` ghi thay thế nguyên tử dưới khóa `flock`, còn `_resume` kiểm tra `inputs_fingerprint` và `runmark.fingerprint` để buộc chạy lại nếu đề bài hoặc harness gốc thay đổi.",
+          "kind": "fact",
+          "refs": ["s10"]
+        },
+        {
+          "title": "Thứ tự dòng tác vụ ổn định theo seed",
+          "text": "Hàm `stream_order` dùng `Random(f\"{seed}:...\")` trên danh sách đã sắp xếp nên thứ tự không phụ thuộc `PYTHONHASHSEED` hay thứ tự từ điển bộ nhớ.",
+          "kind": "fact",
+          "refs": ["s10"]
+        }
+      ]
+    }
+  ],
+  "caveats": [
+    {
+      "type": "gap",
+      "text": "Bản sao nghiên cứu `tasks/T-0001/harness2/` là shallow clone đã xóa `.git` trước khi lưu mã commit nguồn, nên số dòng trích dẫn gắn với bản chụp hiện tại chứ không gắn với một tag phát hành cụ thể.",
+      "refs": ["s3", "s24"]
+    },
+    {
+      "type": "limit",
+      "text": "Các module `benchmarks/`, `codex.py`, `judge.py`, `report.py` và `docs/BENCHMARKS.md` không được đọc từng dòng; nhận định về chúng chỉ dựa trên giao thức và điểm gọi trong các tệp lõi.",
+      "refs": ["s3", "s22"]
+    },
+    {
+      "type": "limit",
+      "text": "Môi trường thực thi của `harness2` không giới hạn mạng và tắt sandbox Codex; các kiểm tra rò rỉ trong `context.py` chỉ là lớp phòng vệ tại ranh giới đọc.",
+      "refs": ["s8", "s10"]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "harness2",
+      "definition": "Khung tối ưu hóa harness tự động của Google Research (viết bằng Python 3.12), giữ cố định trọng số mô hình."
+    },
+    {
+      "term": "Propose–Probe–Compose",
+      "aliases": ["PPC"],
+      "definition": "Chu trình 3 bước ở cấp tác vụ: đề xuất biến thể harness, chạy thử thu bằng chứng không điểm số, và tổng hợp ứng viên."
+    },
+    {
+      "term": "c1–c8",
+      "definition": "8 thành phần có thể chỉnh sửa của harness: 4 tệp luôn bật (c1–c4) và subagent, skill, script, plugin (c5–c8)."
+    },
+    {
+      "term": "INV",
+      "definition": "Trục đề xuất quy tắc tổng quát (invariant), áp dụng rộng hơn một tác vụ đơn lẻ."
+    },
+    {
+      "term": "DOM",
+      "definition": "Trục đề xuất quy tắc đặc thù theo miền (domain-specific) của tác vụ đang xét."
+    },
+    {
+      "term": "agg",
+      "definition": "Chế độ chạy song song (parallel), tạo 2k ứng viên độc lập rồi tổng hợp thành k bản cuối."
+    },
+    {
+      "term": "seq",
+      "definition": "Chế độ chạy tuần tự (sequential), chạy k vòng nối tiếp và kế thừa bản tổng hợp sang vòng sau."
+    },
+    {
+      "term": "RunView",
+      "definition": "Cấu trúc dữ liệu kết quả một lần chạy thử trong harness2; theo thiết kế không bao giờ chứa điểm số."
+    },
+    {
+      "term": "substrate",
+      "definition": "Lớp giao thức bọc framework thực thi agent (như OpenCode hoặc Codex) tách khỏi thuật toán tối ưu."
+    },
+    {
+      "term": "Ledger",
+      "definition": "Sổ cái ghi nhận số lượng và nhãn của các rollout và phiên cải tiến để kiểm tra bất biến 4k và 3k."
+    },
+    {
+      "term": "Library",
+      "definition": "Kho lưu trữ theo từng miền chứa cây harness đã chọn và bài học EXPERIENCE.md cho các tác vụ sau."
+    },
+    {
+      "term": "autotrigger",
+      "definition": "Cơ chế tự động chèn tên các skill mới vào guardrails.md trong giới hạn ký tự cho phép."
+    },
+    {
+      "term": "flock",
+      "definition": "Cơ chế khóa tệp của hệ điều hành giúp nhiều luồng cập nhật summary.json an toàn."
+    },
+    {
+      "term": "shallow clone",
+      "definition": "Bản sao Git chỉ lấy lịch sử gần nhất (--depth 1) để tiết kiệm dung lượng và thời gian tải."
+    },
+    {
+      "term": "JSON",
+      "full": "JavaScript Object Notation",
+      "definition": "Định dạng dữ liệu văn bản có cấu trúc dùng cho summary.json, cấu hình và tệp hooks."
+    },
+    {
+      "term": "EXPERIENCE.md",
+      "aliases": ["EXPERIENCE"],
+      "definition": "Tệp trong thư viện Library ghi lại lý do chọn harness và bài học rút ra (cue, lesson, evidence, confidence)."
+    },
+    {
+      "term": "INDEX.md",
+      "aliases": ["INDEX"],
+      "definition": "Tệp mục lục tổng hợp các bài học và harness trong một miền của thư viện Library."
+    },
+    {
+      "term": "BENCHMARKS.md",
+      "aliases": ["BENCHMARKS"],
+      "definition": "Tài liệu mô tả các bộ thử nghiệm (benchmarks) đi kèm kho mã harness2."
+    },
+    {
+      "term": "AGENTS.md",
+      "definition": "Tệp Markdown chứa hướng dẫn dự án dành cho AI coding agent.",
+      "sources": [
+        { "label": "Claude Code docs: Memory", "url": "https://code.claude.com/docs/en/memory#agents-md" },
+        { "label": "AGENTS.md", "url": "https://agents.md" },
+        { "label": "Addy Osmani: AGENTS.md", "url": "https://addyosmani.com/agents/15-agents-md/" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Plugin",
+      "definition": "Gói mở rộng gồm skill, hook, subagent hoặc mã chạy trong vòng lặp công cụ của agent.",
+      "sources": [
+        { "label": "Claude Code docs: Plugins", "url": "https://code.claude.com/docs/en/plugins/overview" },
+        { "label": "OpenAI Codex docs: Plugins", "url": "https://developers.openai.com/codex/plugins" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Session",
+      "definition": "Một phiên làm việc gắn với thư mục hiện tại, có cửa sổ ngữ cảnh và lịch sử hội thoại riêng.",
+      "sources": [
+        { "label": "Claude Code docs: How Claude Code works", "url": "https://code.claude.com/docs/en/how-claude-code-works#work-with-sessions" },
+        { "label": "OpenAI Codex docs: CLI features (resume, fork)", "url": "https://developers.openai.com/codex/cli/features" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Skill",
+      "definition": "Tệp SKILL.md chứa hướng dẫn, kiến thức hoặc quy trình mà agent nạp vào bộ công cụ khi phù hợp.",
+      "sources": [
+        { "label": "Claude Code docs: Extend Claude with skills", "url": "https://code.claude.com/docs/en/skills" },
+        { "label": "Agent Skills specification", "url": "https://agentskills.io/specification" },
+        { "label": "OpenAI Codex docs: Agent Skills", "url": "https://developers.openai.com/codex/skills" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "Subagent",
+      "definition": "Agent phụ chuyên biệt chạy trong cửa sổ ngữ cảnh riêng với system prompt và quyền hạn độc lập.",
+      "sources": [
+        { "label": "Claude Code docs: Create custom subagents", "url": "https://code.claude.com/docs/en/sub-agents" },
+        { "label": "OpenAI Codex docs: Subagents", "url": "https://developers.openai.com/codex/concepts/subagents" }
+      ],
+      "from": "UtilKits Glossary"
+    },
+    {
+      "term": "System prompt",
+      "definition": "Chỉ dẫn gửi trước cuộc hội thoại trong mỗi yêu cầu để quy định cách agent dùng công cụ và trả lời.",
+      "sources": [
+        { "label": "Claude Code docs: CLI reference", "url": "https://code.claude.com/docs/en/cli-reference#system-prompt-flags" },
+        { "label": "BytePlus: What is a system prompt?", "url": "https://www.byteplus.com/en/what-is/system-prompt" }
+      ],
+      "from": "UtilKits Glossary"
+    }
+  ],
+  "source": {
+    "include": "report.source.json"
+  }
+}
