@@ -6,7 +6,7 @@ The agent-agnostic protocol for working in this repository. It applies to any au
 
 | Kind | Folder | ID | Cadence & Statuses |
 |---|---|---|---|
-| Task: a work item to execute | `tasks/<T-ID>/index.md` | `T-0000` | `one-time` (default): `todo` -> `in_progress` -> `blocked` <-> `in_progress` -> `done`; `daily`: returns to `todo` after each day's completion with `last_run_at` |
+| Task: a work item to execute | `tasks/<T-ID>/index.md` | `T-0000` | `one-time` (default): `todo` -> `in_progress` -> `blocked` <-> `in_progress` -> `done`; `daily`: returns to `todo` after each day's completion with `last_run_at`; both: any open status -> `archived` (final, human only) |
 | Decision: a technical or business choice | `decisions/` | `D-0000` | `review` -> `approved` or `deprecated` |
 | Lesson: advisory knowledge distilled from finished work (section 9) | `lessons/` | `L-0000` | `review` -> `approved` or `deprecated` (shown as outdated); `approved` -> `deprecated` when it goes stale |
 
@@ -24,14 +24,14 @@ Newly created tasks use three base sections in exact order: `## Context`, `## Ta
    2. Resume your own `in_progress` task, or `claim` a planned task from `ready_tasks` (or the `/goal` target).
    3. `show <T-ID>`. The declared decisions were printed by `consult`.
    4. Implement `## Plan` and the declared decisions without altering `## Context`, `## Task`, `## Expected Output`, or `## Plan`.
-   5. Record unexpected findings with `append <T-ID> --unplanned-file - --session <name>` and proof with `append <T-ID> --evidence-file - --session <name>` via `stdin` (or a scratch file in `.temp/` as fallback). `append` warns if a declared decision changed.
-   6. Run `validate`, then `complete <T-ID> --session <name>` (transitions to `done` and writes `## Decisions Applied`).
+   5. Record unexpected findings with `append <T-ID> --unplanned-file - --session <name>` and proof with `append <T-ID> --evidence-file - --worker "<model name> <effort>" --session <name>` via `stdin` (or a scratch file in `.temp/` as fallback). `append` warns if a declared decision changed.
+   6. Run `validate`, then `complete <T-ID> --worker "<model name> <effort>" --session <name>` (transitions to `done`, writes `## Decisions Applied`, and records `worker_model` / `worker_effort` in the task frontmatter; without `--worker` it reads the evidence `Worker:` line and warns if none).
 
 ### Daily tasks (`cadence: daily`)
 A `daily` task is evaluated strictly for today's local calendar date (`YYYY-MM-DD`), without backfilling missed earlier days or acting on future dates. It is due when `status` is `todo`, every `depends_on` decision is `approved`, and `last_run_at` is missing or falls on an earlier local calendar date (`YYYY-MM-DD`) than today.
 
 1. **Consult approved decisions:** `boot --session <name> --json`, read the approved summaries, and `consult --session <name> --task <T-ID> ...` for each task you will run. Then check `due_daily_tasks` and `completed_today_daily`. If a task already ran today (`completed_today_daily`), lacks today's run proof (`has_run_proof: false`), or no daily tasks are due (`due_daily_tasks` empty), report that status to the user in the agent session instead of running.
-2. For each due daily task, `awr-daily` declares its decisions, claims it, plans internally, executes without asking follow-up questions in chat (or calls `propose-decision` and moves on if blocked), records dated proof (`append <T-ID> --evidence-file - --session <name>` via `stdin`, or a scratch file in `.temp/`, writing `tasks/<T-ID>/runs/YYYY-MM-DD.md`), runs `validate`, and runs `complete <T-ID> --session <name>`.
+2. For each due daily task, `awr-daily` declares its decisions, claims it, plans internally, executes without asking follow-up questions in chat (or calls `propose-decision` and moves on if blocked), records dated proof (`append <T-ID> --evidence-file - --worker "<model name> <effort>" --session <name>` via `stdin`, or a scratch file in `.temp/`, writing `tasks/<T-ID>/runs/YYYY-MM-DD.md`), runs `validate`, and runs `complete <T-ID> --session <name>`.
 3. Completing a `daily` run writes `## Decisions Applied` into `runs/YYYY-MM-DD.md`, updates `last_run_at`, appends `task.daily_completed`, clears the session lock, and returns the task to `todo`.
 
 ## 3. Compliance
@@ -47,15 +47,29 @@ A `daily` task is evaluated strictly for today's local calendar date (`YYYY-MM-D
 - Treat `deprecated` decisions as history. Never follow them.
 - If an approved decision conflicts with the task, do not choose between them yourself. Escalate (section 4).
 
+### Decisions are general rules
+
+A decision is a general rule for how the harness and its agents work, across tasks and use cases. It is not a ruling on one task. Test it: with every task ID, file, model and date removed, it still tells a later session what to do and why.
+
+- **Choosing:** declare a decision when the rule it states governs the kind of work you are doing, whatever task it came from. An older decision that settles one task's case binds only that task; leave it out elsewhere. Decisions attached to your task stay mandatory.
+- **Proposing:** write the title and summary as a general rule. The case that raised it goes in the body as context.
+- **Not a decision:** a missing fact, a preference or a one-time permission for one task. Ask the human in the session and record the answer in the task (the body while authoring, `## Plan` while planning, `## Unplanned Work` once claimed).
+- **Last resort:** when such a question blocks the task and nobody can answer now, propose it anyway so the task is `blocked` and not guessed. Start its summary with `<T-ID> only:` so other sessions leave it out.
+
+| Too specific | General rule |
+|---|---|
+| "Allow three model files for this trial?" | "Agents download large files or install software only with the human's explicit permission." |
+| "How should T-0003 be closed?" | "Only a human ends a task without completing it, and the record says why." |
+
 ## 4. Escalation
 
 When information is missing, a choice is needed, or progress stalls:
 
-1. Do not guess, and do not retry the same approach in a loop.
-2. Run:
+1. Do not guess, and do not retry the same approach in a loop. If the question concerns only this task and a human is in the session, ask there and record the answer (section 3).
+2. Otherwise propose the general rule that would settle it. Run:
    ```sh
    node .harness/bin/harness.mjs propose-decision --task <T-ID> \
-     --title "Short question" --summary "The question, in one line" \
+     --title "<general rule>" --summary "<the rule, in one line>" \
      --body-file - --session <name>
    ```
    (Pass `-` to any `--*-file` flag to read UTF-8 text from `stdin`, or use a scratch file in `.temp/`.)
@@ -67,13 +81,16 @@ A human resolves the decision in the web control plane:
 - **Approve:** once all of the task's decisions are approved, the task returns to `in_progress` for its original session (or to `todo` if it was never claimed).
 - **Deprecate:** the decision is removed from the task's `depends_on` (it stays in `links` as history), and the task resumes. Pick a different approach, or escalate again.
 
+A human can also close a task that will not be finished, with **Archive** in the web control plane and a reason. `archived` is final: the task cannot be planned, claimed, appended to or completed, a later decision does not reopen it, and it does not count as completed. Its files, evidence and references stay. If the human tells you to stop a task for good, stop work and ask them to archive it.
+
 ## 5. Gates the CLI enforces
 
 | Rule | Exit code |
 |---|---|
-| `approve` / `deprecate` from the CLI is always refused | 3 |
+| `approve` / `deprecate` / `archive` from the CLI is always refused | 3 |
+| `consult --task`, `plan`, `claim`, `append`, `propose-decision` and `complete` on an `archived` task are refused | 3 |
 | `propose-decision` with `--approved` or `--human-confirmed` is refused (decisions always start in `review`) | 3 |
-| `propose-lesson` with `--approved` or `--human-confirmed` is refused (lessons always start in `review`); so is a source task that is `todo` or `blocked`, or held by another session | 3 |
+| `propose-lesson` with `--approved` or `--human-confirmed` is refused (lessons always start in `review`); so is a source task that is `todo` or `blocked`, archived without ever being claimed, or held by another session | 3 |
 | `propose-lesson` without a `task_type` and a `project` (from the flags or the source task) | 2 |
 | `use-lessons` of a lesson that is not `approved` (review or outdated), or on a task held by another session | 3 |
 | `new-task`, `plan`, and a fresh `claim` are refused when the session has not declared decisions with `consult` (or has no identity), or when its declaration omits a decision attached to the task. Applies only when approved decisions exist; the web UI creating tasks is exempt | 3 |
@@ -98,11 +115,15 @@ A human resolves the decision in the web control plane:
 
 If you edit a task or decision body by hand, run `validate` and then `reindex`. Never edit the base sections or `## Plan` of a claimed task: use `plan` before `claim`, and `append` for `## Unplanned Work` and `## Evidence`. Never write `## Decisions Applied` yourself: `complete` writes it from your `consult` declaration. Optional evidence images go in `tasks/<T-ID>/` or `tasks/<T-ID>/assets/` and are referenced relatively, e.g. `![alt](assets/shot.png)`.
 
+Material extracted from an external source for a task (downloaded media, frames, audio analysis, metadata) goes in `tasks/<T-ID>/references/` with a `README.md` naming the source, not in a session scratchpad or `.temp/`, so later sessions can use it. Before the task ID exists (`awr-task`), stage it in `.temp/<session>/` and move it right after `new-task`. Layout rules: [SCHEMA.md](.harness/wiki/SCHEMA.md).
+
 ## 7. Events
 
 Each lifecycle transition appends one line to `.harness/events/events.jsonl`:
 
-`task.created`, `task.planned`, `task.claimed`, `task.blocked`, `task.unblocked`, `task.completed`, `task.daily_completed`, `decision.created`, `decision.approved`, `decision.deprecated`, `decisions.consulted`, `lesson.created`, `lesson.approved`, `lesson.deprecated`, `lessons.consulted`.
+`task.created`, `task.planned`, `task.claimed`, `task.blocked`, `task.unblocked`, `task.completed`, `task.daily_completed`, `task.archived`, `decision.created`, `decision.approved`, `decision.deprecated`, `decisions.consulted`, `lesson.created`, `lesson.approved`, `lesson.deprecated`, `lessons.consulted`.
+
+`task.archived` carries the previous status and the human's reason.
 
 `decisions.consulted` is the declaration: session, optional task, chosen decisions with content hashes, the approved set at that moment, and the reason when none applies. `task.planned`, `task.completed` and `task.daily_completed` carry `decisions_applied`.
 
@@ -127,7 +148,7 @@ Lessons carry what finished work taught across tasks, so a later session on the 
 
 | | Decision (`D-`) | Lesson (`L-`) |
 |---|---|---|
-| Meaning | a choice that binds the work | experience to consider |
+| Meaning | a general rule that binds work across tasks | experience to consider |
 | Agent behaviour | follow it, declare it with `consult` | read it, apply it if it fits, optionally declare it with `use-lessons` |
 | Gates | attached decisions are mandatory; `complete` checks the declaration | none: no lesson blocks `claim`, `plan` or `complete` |
 | Created by | `propose-decision` (blocks the task) | `propose-lesson` (does not touch the task) |

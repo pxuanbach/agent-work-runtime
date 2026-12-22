@@ -14,7 +14,7 @@ The map harness-warden reviews every change against. It says where things live, 
 ## 1. Layers
 
 ```
-Humans ── web control plane (.harness/server.mjs + .harness/web/)  ── approve/deprecate decisions and lessons, promote lessons, create tasks, metrics
+Humans ── web control plane (.harness/server.mjs + .harness/web/)  ── approve/deprecate decisions and lessons, promote lessons, create and archive tasks, metrics
 Agents ── skills (.agents/skills/awr-*) ── CLI (.harness/bin/harness.mjs) ──┐
                                                                          ▼
                                   core (.harness/lib/*.mjs): lifecycle gates, consult gate, store, validate, wiki, events
@@ -25,14 +25,14 @@ Spec ── .harness/master-prompts/PROMPT-NNN-*.md (immutable once written) + i
 Rules ── AGENTS.md (boot summary), PROTOCOL.md (full rules), SCHEMA.md (file format), README.md (CLI + layout)
 ```
 
-Both the CLI and the server call the same `lib/lifecycle.mjs`. No gate lives only in the CLI or only in the web UI, apart from approve/deprecate, which exist only on the server.
+Both the CLI and the server call the same `lib/lifecycle.mjs`. No gate lives only in the CLI or only in the web UI, apart from approve/deprecate/promote and archive, which exist only on the server.
 
 ## 2. Component map
 
 | Component | Responsibility | Notes for changes |
 |---|---|---|
 | `.harness/bin/harness.mjs` | Argument parsing, `HELP`, command dispatch, `boot` summary, text/JSON output, exit-code mapping | Thin: business rules belong in `lib/`. `BOOL_FLAGS` decides which flags take no value. `--*-file -` reads stdin (PROMPT-008). |
-| `lib/lifecycle.mjs` | State machine: `createTask`, `planTask`, `claim`, `proposeDecision`, `decide` (approve/deprecate), `proposeLesson`, `approveLesson`/`deprecateLesson`, `promoteLesson`, `complete`, `appendSection`. Defines `EXIT` and `HarnessError` | The one place gates are enforced. Every transition appends an event and reindexes. |
+| `lib/lifecycle.mjs` | State machine: `createTask`, `planTask`, `claim`, `proposeDecision`, `decide` (approve/deprecate), `proposeLesson`, `approveLesson`/`deprecateLesson`, `promoteLesson`, `archiveTask`, `complete`, `appendSection`. Defines `EXIT` and `HarnessError` | The one place gates are enforced. Every transition appends an event and reindexes. |
 | `lib/consult.mjs` | Decision-consult gate (PROMPT-007): declarations, fingerprints (whitespace-insensitive), `requireConsult`, `consultStatus`, `## Decisions Applied` text, plan header | A declaration belongs to one session. Changes warn during work and block only at `complete`. |
 | `lib/lessons.mjs` | Advisory lessons (PROMPT-009): `findLessons` (approved only, ranked by label match, small limit), `vocabulary`, `relevantIds`, `useLessons` (agent's advisory declaration, event `lessons.consulted`) | Never gates anything. Only approved lessons are ever returned or declarable. Approve/retire/promote live in `lifecycle.mjs` and are server-only. |
 | `lib/sections.mjs` | Body sections: base three, `## Plan`, `## Unplanned Work`, `## Decisions Applied`, `## Evidence`; spec hashing; evidence/plan checks; daily run proof; image path safety | Section order and the `spec_sha256` lock come from here. |
@@ -80,6 +80,9 @@ A change that breaks one of these is a design change, not a fix. It needs the hu
 | I20 | `/goal` is a slim pointer prompt (PROMPT-006): no task body or rule dump | `goal.mjs`, tests |
 | I21 | Backward compatibility: legacy flat task files and tasks without `## Plan`/three sections stay valid under `validate`; tasks without `task_type`/`project` and workspaces without `lessons/` stay valid | `store.mjs`, `validate.mjs` |
 | I22 | Lessons are advisory and human-gated: they start in `review` (`--approved` refused), only a human approves, retires or promotes one (server only; the CLI refuses `approve`/`deprecate` for any ID), they never appear as knowledge unless `approved`, they carry no `depends_on` and never block `claim`/`plan`/`complete`, and promotion creates a `review` decision that links only the lesson | `lifecycle.mjs`, `lessons.mjs`, `validate.mjs`, `server.mjs` |
+| I23 | Only a human ends a task without completing it, and the record says why: a human archives a task, from the web control plane, with a reason (the CLI refuses `archive`, exit 3). `archived` is final: no command or decision reopens it, and it never counts as a completion | `lifecycle.mjs` `archiveTask`, `server.mjs`, `harness.mjs`, `goal.mjs` |
+
+Invariants are the design rules of the harness. General operating rules that a human approved live in `decisions/`; a decision about a single task or use case is not a source for an invariant (see "What belongs in a decision" in SKILL.md).
 
 ## 4. Sync pairs
 
@@ -90,12 +93,14 @@ When the left side changes, the right side must change in the same patch. `scrip
 | CLI command or flag added/renamed/removed | `HELP` in `harness.mjs`* · README CLI table* · PROTOCOL (if it changes the workflow) · affected `awr-*` skills · tests |
 | Flag that takes no value | `BOOL_FLAGS` in `harness.mjs` · test for value parsing |
 | New gate or changed gate | `lifecycle.mjs`/`consult.mjs` · PROTOCOL §5 table · AGENTS.md hard rules if agent-facing · skills that hit it · tests for refuse + fix message |
+| What a decision is, or how agents choose and propose one | PROTOCOL §3-4 · AGENTS.md steps 2 and 6 · SCHEMA.md · all `awr-*` skills · "What belongs in a decision" in this skill · tests |
 | New exit code | `EXIT`* · AGENTS.md table* · README table · PROTOCOL §5 |
 | New entity type or folder | `store.mjs` (`ID_RE`, `readDir`, `loadAll`) · `validate.mjs` (`KINDS`) · `wiki.mjs` index + `reconcileEvents` · `metrics.mjs` · `server.mjs` (`ID_PARAM`, endpoints) · `web/` (`ID` regexes, view) · SCHEMA.md · PROTOCOL §1 · `init.mjs` keep list + `check.mjs` · tests |
 | New event type | `EVENT_TYPES` · PROTOCOL §7* · `wiki.mjs` log rendering if needed · `metrics.mjs` if counted |
 | New frontmatter field | `frontmatter.mjs` `KEY_ORDER`/`LIST_KEYS` · `validate.mjs` · SCHEMA.md table · `meta()` / `short()` if shown in boot |
 | New body section or order change | `sections.mjs` · `validate.mjs` · SCHEMA.md · PROTOCOL §1 · `awr-*` skills · spec-hash tests |
 | New status or cadence | `store.mjs` enums · `validate.mjs` · `boot` buckets · web filters/chips · SCHEMA.md · PROTOCOL §1-2 · goal/next_step |
+| Where task reference material is stored (`tasks/<T-ID>/references/`) | SCHEMA.md file naming · PROTOCOL §6 · AGENTS.md hard rules · README layout · `awr-task`/`awr-plan`/`awr-work`/`awr-daily` role boundary |
 | New skill | `.agents/skills/<name>/SKILL.md` · README skills list + layout* · tests' `requiredSkills` · `HARNESS_PATHS` in `scripts/manifest.mjs` (if init should ship it) |
 | New harness file/folder | `HARNESS_PATHS` in `scripts/manifest.mjs` · README layout |
 | Server endpoint | `server.mjs` · `web/app.js` · tests (`createServer`) · README "web UI can" list |
@@ -106,6 +111,7 @@ When the left side changes, the right side must change in the same patch. `scrip
 
 - Task, one-time: `todo` → (`plan` writes `## Plan`) → `claim` → `in_progress` ⇄ `blocked` (via `propose-decision` / human decision) → `complete` → `done`.
 - Task, daily: `todo` → `claim` → `in_progress` → `append` run proof → `complete` → `todo` with `last_run_at`.
+- Task, either cadence: `todo` / `in_progress` / `blocked` → human Archive with a reason → `archived` (final).
 - Decision: `propose-decision` → `review` → human `approve` (dependent tasks unblock) or `deprecate` (removed from `depends_on`, kept in `links`).
 - Every agent session: `boot` → `consult` → pick one task → `show` → work → `append` → `validate` → `complete`.
 

@@ -5,7 +5,7 @@ import { parse, serialize } from './frontmatter.mjs';
 import { paths, rootDir, safeWrite } from './paths.mjs';
 
 export const ID_RE = /^(T|D|L)-\d{4}$/;
-export const TASK_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
+export const TASK_STATUSES = ['todo', 'in_progress', 'blocked', 'done', 'archived'];
 export const TASK_CADENCES = ['one-time', 'daily'];
 export const DECISION_STATUSES = ['review', 'approved', 'deprecated'];
 export const LESSON_STATUSES = ['review', 'approved', 'deprecated'];

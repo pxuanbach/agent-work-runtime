@@ -5,7 +5,7 @@ import { nowIso } from './store.mjs';
 
 export const EVENT_TYPES = [
   'task.created', 'task.planned', 'task.claimed', 'task.blocked', 'task.unblocked',
-  'task.completed', 'task.daily_completed',
+  'task.completed', 'task.daily_completed', 'task.archived',
   'decision.created', 'decision.approved', 'decision.deprecated',
   'decisions.consulted',
   'lesson.created', 'lesson.approved', 'lesson.deprecated', 'lessons.consulted',

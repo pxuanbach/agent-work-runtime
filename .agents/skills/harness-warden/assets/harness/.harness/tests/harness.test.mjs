@@ -614,6 +614,21 @@ test('renderMarkdown wraps checklist item inline content in a single span', () =
   assert.match(html, /<li class="check"><span class="box" aria-hidden="true"><\/span><span class="check-text">Run <code>validate<\/code> and check <code>T-0001<\/code><\/span><\/li>/);
 });
 
+test('renderMarkdown keeps ordered list numbering across nested sub-lists and explicit start', () => {
+  const md = [
+    '1. First step:',
+    '   - Sub A',
+    '   - Sub B',
+    '2. Second step',
+    '3. Third step',
+    '',
+    '4. Resumed after blank line',
+  ].join('\n');
+  const html = renderMarkdown(md);
+  assert.match(html, /<ol><li>First step:<ul><li>Sub A<\/li><li>Sub B<\/li><\/ul><\/li><li>Second step<\/li><li>Third step<\/li><\/ol>/);
+  assert.match(html, /<ol start="4"><li>Resumed after blank line<\/li><\/ol>/);
+});
+
 function rawGet(port, rawPath, method = 'GET') {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path: rawPath, method, headers: { Host: 'localhost' } }, (res) => {
@@ -1517,7 +1532,7 @@ async function withServer(root, fn) {
   const server = createServer({ root });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const post = (url) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const post = (url, body = {}) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try { return await fn({ base, post }); } finally { server.close(); }
 }
 
@@ -1697,4 +1712,123 @@ test('PROMPT-009: validate guards lessons, and a hand-added lesson file is recon
   const v = cliRaw(root, 'validate');
   assert.equal(v.code, 1);
   assert.match(v.stdout, /decisions cannot define .{1,3}project/);
+});
+
+test('decisions are general rules: PROTOCOL defines it and every awr skill chooses and proposes by it', () => {
+  const read = (...p) => fs.readFileSync(path.join(REPO, ...p), 'utf8');
+  const proto = read('PROTOCOL.md');
+  assert.match(proto, /### Decisions are general rules/); assert.match(proto, /<T-ID> only:/);
+  assert.match(read('AGENTS.md'), /general rule, not a ruling on one task/);
+  for (const name of ['awr-task', 'awr-plan', 'awr-work', 'awr-daily', 'awr-humanizer']) {
+    const md = read('.agents', 'skills', name, 'SKILL.md');
+    assert.match(md, /general rule for how work is done across tasks, never a ruling on one task/, name);
+    if (name === 'awr-humanizer') continue;
+    assert.match(md, /Choose by the rule each one states/, `${name}: choosing`);
+    assert.match(md, /--title "<general rule>"/, `${name}: proposing`);
+    assert.match(md, /<T-ID> only:/, `${name}: last resort`);
+  }
+});
+
+// ---- Archive: a human archives a task that will not be finished ----
+test('archive: human-only on the web, needs a reason, and is final for every agent command', async () => {
+  const root = workspace();
+  const refused = cliRaw(root, 'archive', 'T-0004', '--reason', 'not wanted any more');
+  assert.equal(refused.code, 3); assert.match(refused.stdout + refused.stderr, /human-only/);
+  const doneBefore = cli(root, 'metrics').json.completed.total;
+  await withServer(root, async ({ post }) => {
+    for (const body of [{}, { reason: '   ' }, { reason: 42 }, { reason: 'x'.repeat(501) }]) assert.equal((await post('/api/tasks/T-0004/archive', body)).status, 400);
+    assert.equal(parse(fs.readFileSync(fileOf(root, 'T-0004'), 'utf8')).data.status, 'todo');
+    assert.equal((await post('/api/tasks/T-0001/archive', { reason: 'too late' })).status, 409, 'done tasks stay done');
+    assert.equal((await post('/api/tasks/D-0001/archive', { reason: 'wrong kind' })).status, 400);
+    assert.equal((await post('/api/tasks/T-9999/archive', { reason: 'missing' })).status, 404);
+
+    // todo, in_progress and blocked can all be archived
+    const running = newClaimed(root);
+    const why = 'Failed: the output\nwas "not" usable: [see notes]';
+    for (const id of ['T-0004', running, 'T-0006']) assert.equal((await post(`/api/tasks/${id}/archive`, { reason: why })).status, 200, id);
+    const fm = parse(fs.readFileSync(fileOf(root, running), 'utf8')).data;
+    assert.equal(fm.status, 'archived'); assert.ok(fm.archived_at);
+    assert.equal(fm.archived_reason, 'Failed: the output was "not" usable: [see notes]');
+    const ev = EVENTS(root).filter((e) => e.type === 'task.archived' && e.id === running);
+    assert.equal(ev.length, 1); assert.deepEqual([ev[0].actor, ev[0].data.from, ev[0].data.reason], ['web', 'in_progress', fm.archived_reason]);
+    assert.equal((await post(`/api/tasks/${running}/archive`, { reason: 'again' })).status, 409);
+
+    for (const args of [
+      ['consult', '--task', running, '--decisions', 'D-0001'], ['plan', running, '--plan', '1. Do the work again.'], ['claim', running],
+      ['append', running, '--evidence', 'Ran it.'], ['propose-decision', '--task', running, '--title', 'q', '--summary', 'q'], ['complete', running],
+    ]) assert.equal(cliRaw(root, ...args, '--session', 's').code, 3, args[0]);
+
+    // a later decision does not reopen it
+    assert.equal((await post('/api/decisions/D-0002/approve', {})).status, 200);
+    assert.equal(parse(fs.readFileSync(fileOf(root, 'T-0006'), 'utf8')).data.status, 'archived');
+
+    const boot = cli(root, 'boot', '--session', 's').json;
+    assert.equal(boot.counts.archived, 3);
+    for (const k of ['in_progress', 'ready_tasks', 'blocked_tasks', 'due_daily_tasks']) assert.ok(!boot[k].some((t) => ['T-0004', running, 'T-0006'].includes(t.id)), k);
+    const goal = cliRaw(root, 'goal', running);
+    assert.match(goal.stdout, /ARCHIVED/); assert.doesNotMatch(goal.stdout, /\/goal Complete/);
+  });
+  const m = cli(root, 'metrics').json;
+  assert.equal(m.completed.total, doneBefore); assert.equal(m.tasks.archived, 3);
+  assert.equal(cli(root, 'validate').code, 0);
+  const n = EVENTS(root).length;
+  assert.equal(cli(root, 'reindex').code, 0); assert.equal(EVENTS(root).length, n, 'reindex adds no duplicate event');
+});
+
+test('archive: validate needs the reason, and the UI ships the form and filter', () => {
+  const root = workspace();
+  put(root, 'task', 'T-0007', 'no-reason', { status: 'archived' });
+  const v = cli(root, 'validate');
+  assert.equal(v.code, 1); assert.match(v.stdout + v.stderr, /archived_reason/);
+  const app = fs.readFileSync(path.join(REPO, '.harness', 'web', 'app.js'), 'utf8');
+  assert.match(app, /id="archive-form"/); assert.match(app, /\['archived', 'Archived'/);
+});
+
+// ---- Evidence Worker line: append --worker "<model name> <effort>" ----
+test('append --worker writes a Worker line first in evidence; missing worker only warns', () => {
+  const root = workspace();
+  const id = newClaimed(root);
+  const warned = cli(root, 'append', id, '--evidence', 'Ran `node --test`: 12 passed today.', '--session', 's');
+  assert.equal(warned.code, 0);
+  assert.match(JSON.stringify(warned.json.warnings), /Worker/);
+  const id2 = newClaimed(root, 's2');
+  const ok = cli(root, 'append', id2, '--evidence', 'Ran `node --test`: 12 passed today.', '--worker', 'sonnet-5.5 medium', '--session', 's2');
+  assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+  assert.equal(ok.json.warnings, undefined);
+  assert.match(parse(fs.readFileSync(fileOf(root, id2), 'utf8')).body, /## Evidence\s+Worker: sonnet-5\.5 medium\s+Ran `node --test`/);
+  assert.equal(cli(root, 'complete', id2, '--session', 's2').code, 0);
+});
+
+test('--worker is validated and a Worker line alone is not proof', () => {
+  const root = workspace();
+  const id = newClaimed(root);
+  assert.equal(cli(root, 'append', id, '--evidence', 'Ran the checks, all passed.', '--worker', 'sonnet', '--session', 's').code, 2);
+  assert.equal(cli(root, 'append', id, '--unplanned', 'Found an edge case.', '--worker', 'a b', '--session', 's').code, 2);
+  assert.equal(cli(root, 'append', id, '--evidence', 'TBD', '--worker', 'crux-alpha medium', '--session', 's').code, 0);
+  const r = cli(root, 'complete', id, '--session', 's');
+  assert.equal(r.code, 3); assert.match(r.json.error, /Evidence/);
+});
+
+test('complete records worker_model / worker_effort in the task frontmatter', () => {
+  const root = workspace();
+  const id = newClaimed(root);
+  assert.equal(cli(root, 'append', id, '--evidence', 'Ran `node --test`: 12 passed today.', '--worker', 'sonnet 5.5 medium', '--session', 's').code, 0);
+  const r = cli(root, 'complete', id, '--session', 's');
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  let fm = parse(fs.readFileSync(fileOf(root, id), 'utf8')).data;
+  assert.equal(fm.worker_model, 'sonnet 5.5'); assert.equal(fm.worker_effort, 'medium');
+  assert.equal(cli(root, 'validate').code, 0);
+  // --worker on complete wins; missing worker only warns and leaves the fields unset
+  const id2 = newClaimed(root, 's2');
+  assert.equal(cli(root, 'append', id2, '--evidence', 'Ran `node --test`: 12 passed today.', '--session', 's2').code, 0);
+  const r2 = cli(root, 'complete', id2, '--worker', 'crux-alpha high', '--session', 's2');
+  assert.equal(r2.code, 0, r2.stdout + r2.stderr);
+  fm = parse(fs.readFileSync(fileOf(root, id2), 'utf8')).data;
+  assert.equal(fm.worker_model, 'crux-alpha'); assert.equal(fm.worker_effort, 'high');
+  const id3 = newClaimed(root, 's3');
+  assert.equal(cli(root, 'append', id3, '--evidence', 'Ran `node --test`: 12 passed today.', '--session', 's3').code, 0);
+  const r3 = cli(root, 'complete', id3, '--session', 's3');
+  assert.equal(r3.code, 0); assert.match(JSON.stringify(r3.json.warnings), /worker/);
+  assert.equal('worker_model' in parse(fs.readFileSync(fileOf(root, id3), 'utf8')).data, false);
+  assert.equal(cli(root, 'complete', newClaimed(root, 's4'), '--worker', 'solo', '--session', 's4').code, 2);
 });

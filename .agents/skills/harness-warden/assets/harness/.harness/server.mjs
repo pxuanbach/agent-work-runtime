@@ -9,7 +9,7 @@ import { validate } from './lib/validate.mjs';
 import { metrics } from './lib/metrics.mjs';
 import { reindex } from './lib/wiki.mjs';
 import { readEvents } from './lib/events.mjs';
-import { EXIT, HarnessError, createTask, approveDecision, deprecateDecision, approveLesson, deprecateLesson, promoteLesson } from './lib/lifecycle.mjs';
+import { EXIT, HarnessError, createTask, archiveTask, approveDecision, deprecateDecision, approveLesson, deprecateLesson, promoteLesson } from './lib/lifecycle.mjs';
 import { rootDir, paths } from './lib/paths.mjs';
 import { buildGoal } from './lib/goal.mjs';
 
@@ -122,6 +122,12 @@ export function createServer({ root = rootDir() } = {}) {
       if (req.method === 'POST' && url.pathname === '/api/tasks') {
         const b = await readJson(req);
         return send(res, 201, createTask({ ...b, actor: 'web' }, root));
+      }
+      // Closing a task that will not be finished is a human-only action; the CLI refuses it.
+      if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/tasks\/([^/]+)\/archive$/))) {
+        if (!/^T-\d{4}$/.test(m[1])) return send(res, 400, { error: 'invalid id' });
+        const b = await readJson(req);
+        return send(res, 200, archiveTask(m[1], { reason: b?.reason, actor: 'web' }, root));
       }
       if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/decisions\/([^/]+)\/(approve|deprecate)$/))) {
         if (!ID_PARAM.test(m[1])) return send(res, 400, { error: 'invalid id' });

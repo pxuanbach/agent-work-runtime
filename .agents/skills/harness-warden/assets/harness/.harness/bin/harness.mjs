@@ -35,16 +35,17 @@ Task lifecycle
                                              Write or update ## Plan on a one-time task (unlocks /goal); needs a consult declaration
   claim <T-ID> --session S                   todo -> in_progress (alias: start); needs a consult declaration
   propose-decision --task <T-ID> --title T --summary S [--body B | --body-file F] [--tags a,b] [--session S]
-                                             Create a review decision; task -> blocked until a human approves it
+                                             Propose a general rule as a review decision; task -> blocked until a human approves it
   propose-lesson --task <T-ID> --title T --summary S [--body B | --body-file F] [--task-type X] [--project Y] [--tags a,b] [--session S]
                                              Propose an advisory lesson (always review, human approves on the web); does not block the task
   lessons [--task T-ID | --task-type X --project Y] [--limit N]
                                              List approved lessons relevant to a task or labels (advisory; \`show L-ID\` for the full text)
   use-lessons <T-ID> (--lessons L-1,L-2 | --none) --session S
                                              Declare which approved lessons you read and apply (advisory, never gates a task)
-  append <T-ID> (--evidence T | --evidence-file F | --unplanned T | --unplanned-file F) [--session S]
+  append <T-ID> (--evidence T | --evidence-file F | --unplanned T | --unplanned-file F) [--worker "<model> <effort>"] [--session S]
                                              Record ## Unplanned Work / ## Evidence (or runs/YYYY-MM-DD.md for daily)
-  complete <T-ID> --session S                Complete a task (one-time -> done; daily -> todo + last_run_at); writes ## Decisions Applied.
+  complete <T-ID> --session S [--worker "<model> <effort>"]
+                                             Complete a task (one-time -> done; daily -> todo + last_run_at); writes ## Decisions Applied.
                                              --session is required when approved decisions exist
 
 Maintenance
@@ -55,6 +56,7 @@ Maintenance
 
 Human-only (always rejected here; use the web control plane)
   approve <D-ID|L-ID>, deprecate <D-ID|L-ID>  (decisions and lessons)
+  archive <T-ID>                              (close a task that will not be finished)
 
 Pass - to any --*-file flag to read UTF-8 text from stdin.
 Session name may also come from the HARNESS_SESSION environment variable.
@@ -165,7 +167,7 @@ function boot(opts) {
       labels_in_use: vocabulary(state),
       how: `node .harness/bin/harness.mjs lessons --task <T-ID>   (advisory; approved lessons only)`,
     },
-    counts: { tasks: state.tasks.length, decisions: state.decisions.length, lessons: state.lessons.length, done: state.tasks.filter((t) => t.status === 'done').length, deprecated: state.decisions.filter((d) => d.status === 'deprecated').length },
+    counts: { tasks: state.tasks.length, decisions: state.decisions.length, lessons: state.lessons.length, done: state.tasks.filter((t) => t.status === 'done').length, archived: state.tasks.filter((t) => t.status === 'archived').length, deprecated: state.decisions.filter((d) => d.status === 'deprecated').length },
     next,
   };
 }
@@ -190,7 +192,7 @@ function printBoot(b) {
   const lab = b.lessons.labels_in_use;
   out.push(`Lessons (advisory, never binding): ${b.lessons.approved} approved; awaiting human review: ${b.lessons.awaiting_review.join(', ') || 'none'}`);
   out.push(`Labels in use — task types: ${lab.task_types.join(', ') || 'none'}; projects: ${lab.projects.join(', ') || 'none'} (reuse these on new-task)`);
-  out.push(`Totals: ${b.counts.tasks} tasks (${b.counts.done} done), ${b.counts.decisions} decisions, ${b.counts.lessons} lessons`);
+  out.push(`Totals: ${b.counts.tasks} tasks (${b.counts.done} done, ${b.counts.archived} archived), ${b.counts.decisions} decisions, ${b.counts.lessons} lessons`);
   const n = b.next;
   const c = n.consult_required ? ' (declare decisions with consult first)' : '';
   out.push('', n.action === 'resume' ? `Next: resume ${n.id} — run: show ${n.id}`
@@ -365,8 +367,8 @@ async function main() {
     case 'complete': {
       const id = pos[1];
       if (!id) throw new HarnessError(EXIT.USAGE, 'usage: complete <T-ID>');
-      const r = complete(id, { session }, root);
-      emit(r, r.cadence === 'daily' ? `${id} -> todo (daily run logged for ${r.run_date})` : `${id} -> done`);
+      const r = complete(id, { session, worker: typeof opts.worker === 'string' ? opts.worker : '' }, root);
+      emit(r, warned(r.cadence === 'daily' ? `${id} -> todo (daily run logged for ${r.run_date})` : `${id} -> done`, r));
       return EXIT.OK;
     }
 
@@ -377,11 +379,11 @@ async function main() {
       if (pick.length !== 1) throw new HarnessError(EXIT.USAGE, 'give exactly one of --evidence, --evidence-file, --unplanned, --unplanned-file');
       const kind = pick[0];
       const text = await textFromOpt(opts, kind);
-      const r = appendSection(id, { kind, text }, { session }, root);
+      const r = appendSection(id, { kind, text, worker: typeof opts.worker === 'string' ? opts.worker : '' }, { session }, root);
       emit(r, warned(`${id}: appended ## ${r.appended} (${r.file})`, r)); return EXIT.OK;
     }
 
-    case 'approve': case 'deprecate':
+    case 'approve': case 'deprecate': case 'archive':
       throw new HarnessError(EXIT.GATE, `"${cmd}" is a human-only action and is rejected by the CLI. A human must use the web control plane (node .harness/server.mjs).`);
 
     case 'validate': {

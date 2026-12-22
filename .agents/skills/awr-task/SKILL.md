@@ -1,7 +1,7 @@
 ---
 name: awr-task
 description: Turn a rough request into a harness task with cadence (daily or one-time), register open choices as review decisions, apply the awr-humanizer pass, validate, and stop. Use when a human asks to create or scope a task in this repository. Do NOT use to write ## Plan, claim, execute, or complete an existing task, or to approve or deprecate decisions.
-version: 2.2.0
+version: 2.4.0
 ---
 
 # awr-task
@@ -10,7 +10,9 @@ Create one well-formed harness task from a human request, register any open deci
 
 ## Role boundary
 
+- Keep material you extract from external sources while scoping (downloads, frames, audio analysis, metadata). Stage it in `.temp/<session>/` until the task ID exists, then move it to `tasks/<T-ID>/references/` with a `README.md` (source URL, retrieval date, file list; no cookies, tokens or signed URLs). If no task is created, delete the staged files and say so.
 - Follow the relevant approved decisions in everything you do while this skill is active (task content, plan, code, evidence). Declaring them with `consult` is evidence that you reviewed them; it does not replace following them. If the work needs a rule no decision covers, raise it with `propose-decision`; never invent one.
+- A decision is a general rule for how work is done across tasks, never a ruling on one task (PROTOCOL.md section 3, "Decisions are general rules"). Choose and propose decisions on that basis.
 - Author the task specification and any `review` decisions only. Do not write `## Plan` (`awr-plan`), claim, execute, or complete the task.
 - Approving or deprecating any decision is human-only in the web control plane (`node .harness/server.mjs`). The CLI refuses `approve` and `deprecate` with exit `3` and never creates pre-approved decisions.
 - Never hand-edit `.harness/master-prompts/**`, `.harness/wiki/index.md`, `.harness/wiki/log.md`, or `.harness/events/events.jsonl`.
@@ -27,7 +29,7 @@ Use one unique session name per run, e.g. `task-<YYYYMMDD-HHMM>`, or `HARNESS_SE
 ### 1. Consult approved decisions
 Start up and review the approved decisions before anything else, so the todo list carries this step:
 1. Run `boot --session <session> --json` and read `approved_decisions` (id, title, summary).
-2. Choose the decisions relevant to the task you are about to write (language, format, process rules). The harness does not choose for you. Declare them:
+2. Choose the decisions relevant to the task you are about to write (language, format, process rules). The harness does not choose for you. Choose by the rule each one states: declare it when that rule governs this kind of work, whatever task it came from. Leave out a decision that only settles another task's case. Declare them:
    ```sh
    node .harness/bin/harness.mjs consult --session <session> --decisions <D-ids>
    # or, only when none applies:
@@ -51,8 +53,8 @@ Pin down **cadence (`daily` vs `one-time`)**, context, concrete task, and expect
 
 ### 4. Surface open decisions vs task-only details
 Separate **task-only clarifications** (answered in Step 3 and baked straight into `## Task` / `## Expected Output`) from **system or cross-task decisions**:
-- **Task-only detail:** affects only this task's deliverable or wording and is easy to reverse -> keep it inside the task body.
-- **Open blocking decision (`review`):** unresolved ambiguity that must wait for async human sign-off in `node .harness/server.mjs` -> reuse via `--depends-on` or register with `propose-decision` right after `new-task`. Zero blockers is valid when nothing blocks starting the task.
+- **Task-only detail:** affects only this task's deliverable, wording or permissions (for example which model to download for this trial) -> ask in Step 3 and keep the answer inside the task body. It is not a decision, however important it is to this task.
+- **Open blocking decision (`review`):** a general rule this task needs, that later tasks would also follow, and that must wait for async human sign-off in `node .harness/server.mjs` -> reuse via `--depends-on` or register with `propose-decision` right after `new-task`. Zero blockers is valid when nothing blocks starting the task. If a task-only question cannot be answered now, register it as a last resort and start its summary with `<T-ID> only:`.
 
 ### 5. Draft with the three-section template and humanize
 Draft the task body strictly with these three sections in order:
@@ -80,12 +82,13 @@ Before saving any file:
 1. Create the task:
    `new-task --title "<imperative title>" --summary "<one line>" --cadence <one-time|daily> --task-type <slug> --project <slug> --tags a,b --depends-on <existing D-ids> --links <related ids> --body-file - --session <session>`
 2. For each new decision, run immediately after:
-   `propose-decision --task <T-ID> --title "<question>" --summary "<one line>" --body-file - --session <session>`
-3. Run `validate` (must exit `0`) and `show <T-ID>` to confirm final status (`todo` or `blocked`), `cadence`, `depends_on`, and `links`.
+   `propose-decision --task <T-ID> --title "<general rule>" --summary "<the rule in one line, no task ID>" --body-file - --session <session>`
+3. Move any staged reference material to `tasks/<T-ID>/references/` (see Role boundary).
+4. Run `validate` (must exit `0`) and `show <T-ID>` to confirm final status (`todo` or `blocked`), `cadence`, `depends_on`, and `links`.
 
 ### 7. Propose candidate system decisions (review-only)
 After `<T-ID>` is created and validated:
-1. Propose 0–4 concise **system/harness decision candidates** (cross-task rules, architectural boundaries, or hard-to-reverse conventions surfaced while scoping `<T-ID>`), stating why each belongs in `decisions/` instead of staying a one-off task detail.
+1. Propose 0–4 concise **system/harness decision candidates** (cross-task rules, architectural boundaries, or hard-to-reverse conventions surfaced while scoping `<T-ID>`), stating why each belongs in `decisions/` instead of staying a one-off task detail. Test each one: with every task ID, file, model and date removed, it must still tell a later session what to do. Zero candidates is a normal result.
 2. If the human selects one or more candidates to create right now:
    - Run the `.agents/skills/awr-humanizer/SKILL.md` pass on each decision body (rationale, options/rule, consequences).
    - Register each selected candidate in `review` status by piping its body via `stdin` (or using a gitignored scratch file in `.temp/` as fallback and deleting it after):

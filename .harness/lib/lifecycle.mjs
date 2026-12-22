@@ -8,7 +8,7 @@ import { validate } from './validate.mjs';
 import { reindex } from './wiki.mjs';
 import { rootDir, safeWrite } from './paths.mjs';
 import {
-  specHash, baseSpecHash, planCheck, evidenceCheck, dailyEvidenceCheck,
+  specHash, baseSpecHash, planCheck, evidenceCheck, dailyEvidenceCheck, hasWorkerLine, workerValue, splitWorker, findWorker, evidenceText,
   appendToBody, setPlanInBody, defaultTaskBody, validateBaseThreeSections, validateSectionOrder, setDecisionsAppliedInBody,
 } from './sections.mjs';
 import { requireConsult, consultStatus, planHeader, stripPlanHeader, appliedSection, appliedData } from './consult.mjs';
@@ -95,7 +95,7 @@ export function planTask(id, { text, session = '', actor = 'cli' } = {}, root = 
   const t = getItem(state, id, 'task');
   const cad = taskCadence(t);
   if (cad === 'daily') throw gate(`${id} is a daily task; ## Plan is only allowed on one-time tasks`);
-  if (t.status === 'done') throw gate(`${id} is already done`);
+  if (t.status === 'done' || t.status === 'archived') throw gate(`${id} is already ${t.status}`);
   if (t.status === 'in_progress') throw gate(`${id} is already in_progress; ## Plan can only be written or updated before claim`);
   const agentText = stripPlanHeader(text);
   const cg = requireConsult(state, { session, task: t, purpose: 'plan' }, root);
@@ -149,7 +149,7 @@ export function proposeDecision({ task, title, summary, body = '', tags = [], se
   if (!summary || !String(summary).trim()) throw usage('--summary is required');
   const state = loadAll(root);
   const t = getItem(state, task, 'task');
-  if (t.status === 'done') throw gate(`${task} is already done`);
+  if (t.status === 'done' || t.status === 'archived') throw gate(`${task} is already ${t.status}`);
   if (t.status === 'in_progress' && session && t.session_id && t.session_id !== session) {
     throw gate(`${task} is held by session "${t.session_id}"`);
   }
@@ -212,6 +212,24 @@ function decide(id, to, { actor = 'web' } = {}, root = rootDir()) {
   finish(root);
   return { id, status: to, unblocked };
 }
+// Human-only: close a task that will not be finished (failed or abandoned; the reason says which).
+// Final: no transition leads out of `archived`, and it never counts as a completion.
+export function archiveTask(id, { reason = '', actor = 'web' } = {}, root = rootDir()) {
+  const why = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim() : '';
+  if (!why) throw usage('a reason is required to archive a task: say whether it failed or was abandoned, and why');
+  if (why.length > 500) throw usage('the archive reason must be at most 500 characters');
+  const state = loadAll(root);
+  const t = getItem(state, id, 'task');
+  if (t.status === 'done' || t.status === 'archived') throw gate(`${id} is already ${t.status}; only todo, in_progress or blocked tasks can be archived`);
+  const from = t.status;
+  const ts = nowIso();
+  Object.assign(t, { status: 'archived', archived_at: ts, archived_reason: why, updated_at: ts });
+  saveItem(t, root);
+  appendEvent({ type: 'task.archived', id, title: t.title, actor, session: t.session_id || '', data: { from, reason: why } }, root);
+  finish(root);
+  return { id, status: 'archived', from, archived_at: ts, reason: why };
+}
+
 export const approveDecision = (id, opts, root) => decide(id, 'approved', opts, root);
 export const deprecateDecision = (id, opts, root) => decide(id, 'deprecated', opts, root);
 
@@ -229,6 +247,7 @@ export function proposeLesson({ task, title, summary, body = '', tags = [], task
   const state = loadAll(root);
   const t = getItem(state, task, 'task');
   if (t.status === 'todo' || t.status === 'blocked') throw gate(`${task} is ${t.status}; a lesson comes from work that was done: claim the task first, or propose it once the task is in_progress or done`);
+  if (t.status === 'archived' && !t.claimed_at) throw gate(`${task} was archived before anyone claimed it; a lesson comes from work that was done`);
   if (t.status === 'in_progress' && session && t.session_id && t.session_id !== session) throw gate(`${task} is held by session "${t.session_id}"`);
   const type = label('task_type', task_type) || t.task_type;
   const proj = label('project', project) || t.project;
@@ -290,7 +309,7 @@ export function promoteLesson(id, { actor = 'web' } = {}, root = rootDir()) {
   return { lesson: id, decision: did, status: 'review' };
 }
 
-export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDir()) {
+export function complete(id, { session = '', actor = 'cli', worker = '' } = {}, root = rootDir()) {
   const state = loadAll(root);
   const t = getItem(state, id, 'task');
   // Refused while any depends_on decision is not approved, or any linked decision is still in review.
@@ -310,6 +329,19 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
   }
   const cadence = taskCadence(t);
   const ts = nowIso();
+  // Who did the work: --worker wins, else the last "Worker:" line in the proof. Recorded on the task as worker_model / worker_effort.
+  let wk = null;
+  if (worker) {
+    const w = workerValue(worker);
+    if (!w.ok) throw usage(w.reason);
+    wk = splitWorker(w.value);
+  } else {
+    const runFile = path.join(t._dir, 'runs', `${localYmd()}.md`);
+    const proof = cadence === 'daily' && fs.existsSync(runFile) ? fs.readFileSync(runFile, 'utf8') : (evidenceText(t._body) || '');
+    wk = findWorker(proof);
+  }
+  const workerFields = wk ? { worker_model: wk.model, worker_effort: wk.effort } : {};
+  const workerWarn = wk ? {} : { warnings: ['warning: no worker recorded. Pass complete --worker "<model name> <effort>" (or append evidence with --worker) so the task records worker_model and worker_effort.'] };
   const sess = session || t.session_id || '';
   if (cadence === 'daily') {
     const today = localYmd();
@@ -322,6 +354,7 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
       safeWrite(runFile, `${prev}## Decisions Applied\n\n${appliedSection(cg.decl, state)}\n`, root);
     }
     t.status = 'todo';
+    Object.assign(t, workerFields);
     t.last_run_at = ts;
     t.updated_at = ts;
     delete t.session_id;
@@ -329,9 +362,9 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
     delete t.claimed_at;
     delete t.spec_sha256;
     saveItem(t, root);
-    appendEvent({ type: 'task.daily_completed', id, title: t.title, actor, session: sess, data: { run_date: runDate, last_run_at: ts, ...(applied ? { decisions_applied: applied } : {}) } }, root);
+    appendEvent({ type: 'task.daily_completed', id, title: t.title, actor, session: sess, data: { run_date: runDate, last_run_at: ts, ...(wk ? { worker: wk } : {}), ...(applied ? { decisions_applied: applied } : {}) } }, root);
     finish(root);
-    return { id, status: 'todo', cadence: 'daily', last_run_at: ts, run_date: runDate, ...(applied ? { decisions_applied: applied.decisions } : {}) };
+    return { id, status: 'todo', cadence: 'daily', last_run_at: ts, run_date: runDate, ...workerFields, ...workerWarn, ...(applied ? { decisions_applied: applied.decisions } : {}) };
   }
 
   const pl = planCheck(t._body);
@@ -339,23 +372,34 @@ export function complete(id, { session = '', actor = 'cli' } = {}, root = rootDi
   const ev = evidenceCheck(t._body, t._dir);
   if (!ev.ok) throw gate(`${id} cannot be completed: ${ev.reason}. Record proof with: append ${id} --evidence-file <file> --session <name>`);
   if (cg.decl) t._body = setDecisionsAppliedInBody(t._body, appliedSection(cg.decl, state));
-  Object.assign(t, { status: 'done', completed_at: ts, updated_at: ts });
+  Object.assign(t, { status: 'done', completed_at: ts, updated_at: ts, ...workerFields });
   saveItem(t, root);
-  appendEvent({ type: 'task.completed', id, title: t.title, actor, session: sess, ...(applied ? { data: { decisions_applied: applied } } : {}) }, root);
+  appendEvent({ type: 'task.completed', id, title: t.title, actor, session: sess, ...(applied || wk ? { data: { ...(wk ? { worker: wk } : {}), ...(applied ? { decisions_applied: applied } : {}) } } : {}) }, root);
   finish(root);
-  return { id, status: 'done', cadence, ...(applied ? { decisions_applied: applied.decisions } : {}) };
+  return { id, status: 'done', cadence, ...workerFields, ...workerWarn, ...(applied ? { decisions_applied: applied.decisions } : {}) };
 }
 
-export function appendSection(id, { kind, text }, { session = '' } = {}, root = rootDir()) {
+export function appendSection(id, { kind, text, worker = '' }, { session = '' } = {}, root = rootDir()) {
   if (!['unplanned', 'evidence'].includes(kind)) throw usage('give one of --unplanned, --unplanned-file, --evidence, --evidence-file');
   if (!text || !String(text).trim()) throw usage(`${kind} text is empty`);
+  if (worker && kind !== 'evidence') throw usage('--worker applies only to --evidence / --evidence-file');
+  let workerWarn = [];
+  if (kind === 'evidence') {
+    if (worker) {
+      const w = workerValue(worker);
+      if (!w.ok) throw usage(w.reason);
+      if (!hasWorkerLine(text)) text = `Worker: ${w.value}\n\n${String(text).trim()}`;
+    } else if (!hasWorkerLine(text)) {
+      workerWarn = ['warning: evidence has no "Worker: <model name> <effort>" line. Re-run append with --worker "<model name> <effort>" so reviewers know who produced it.'];
+    }
+  }
   const state = loadAll(root);
   const t = getItem(state, id, 'task');
   if (t.status !== 'in_progress') throw gate(`${id} is ${t.status}; only in_progress tasks can be appended to`);
   if (session && t.session_id && t.session_id !== session) throw gate(`${id} is held by session "${t.session_id}"`);
   const ts = nowIso();
   const st = consultStatus(state, { session: session || t.session_id || '', task: t }, root);
-  const warnings = st.status !== 'ok' ? [...st.reasons.map((r) => `warning: ${r}`), `Fix before complete: ${st.fix}`] : [];
+  const warnings = [...(st.status !== 'ok' ? [...st.reasons.map((r) => `warning: ${r}`), `Fix before complete: ${st.fix}`] : []), ...workerWarn];
   const warn = warnings.length ? { warnings } : {};
   if (kind === 'evidence' && taskCadence(t) === 'daily') {
     const today = localYmd();

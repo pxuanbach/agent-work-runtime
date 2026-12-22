@@ -72,7 +72,8 @@ const clockHtml =(it) => { const t = sinceOf(it); return t == null ? '<span clas
 function tick() { for (const el of document.querySelectorAll('[data-since]')) el.textContent = fmt(Date.now() - Number(el.dataset.since)); }
 
 /* ---------- vocabulary ---------- */
-const LABEL = { review: 'REVIEW', approved: 'APPROVED', deprecated: 'DEPRECATED', todo: 'READY', in_progress: 'RUNNING', blocked: 'BLOCKED', done: 'DONE' };
+const LABEL = { review: 'REVIEW', approved: 'APPROVED', deprecated: 'DEPRECATED', todo: 'READY', in_progress: 'RUNNING', blocked: 'BLOCKED', done: 'DONE', archived: 'ARCHIVED' };
+const isClosed = (it) => it.status === 'done' || it.status === 'archived';
 const pad2 = (n) => String(n).padStart(2, '0');
 const localYmd = (v = new Date()) => {
   const d = v instanceof Date ? v : new Date(v);
@@ -81,6 +82,16 @@ const localYmd = (v = new Date()) => {
 const cadenceOf = (it) => it?.cadence || 'one-time';
 const isDailyDoneToday = (it) => cadenceOf(it) === 'daily' && !!it?.last_run_at && localYmd(it.last_run_at) === localYmd();
 const chip = (s, text) => `<span class="chip ${esc(s)}">${esc(text || LABEL[s] || s)}</span>`;
+// Worker avatar: monogram of the model that completed the task, hue derived from the model name; effort goes in the tooltip.
+function workerBadge(it) {
+  if (it.type !== 'task' || !it.worker_model) return '';
+  const model = String(it.worker_model);
+  const effort = it.worker_effort ? String(it.worker_effort) : '';
+  const mono = (model.match(/[a-z0-9]/gi) || ['?']).slice(0, 2).join('').toUpperCase();
+  let h = 0; for (const ch of model.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const label = `Worker: ${model}${effort ? ` (${effort} effort)` : ''}`;
+  return `<span class="wk" style="--h:${h}" title="${esc(label)}" aria-label="${esc(label)}" role="img">${esc(mono)}</span>`;
+}
 const taskChips = (it) => {
   const cad = cadenceOf(it) === 'daily' ? '<span class="chip cadence">DAILY</span>' : '';
   if (cadenceOf(it) === 'daily' && it.status === 'todo') {
@@ -103,7 +114,8 @@ function actButtons(it) {
 const idLink = (id) => `<a class="idlink" href="#/item/${esc(id)}">${esc(id)}</a>`;
 
 function holdsOf(it) {
-  if (it.type === 'decision') return ui.items.filter((x) => x.type === 'task' && x.status !== 'done' && (x.depends_on || []).includes(it.id)).map((x) => x.id);
+  if (it.type === 'decision') return ui.items.filter((x) => x.type === 'task' && !isClosed(x) && (x.depends_on || []).includes(it.id)).map((x) => x.id);
+  if (it.type === 'task' && isClosed(it)) return [];
   return (it.depends_on || []).filter((id) => { const d = ui.byId.get(id); return d && d.type === 'decision' && d.status !== 'approved'; });
 }
 
@@ -113,7 +125,7 @@ function thead() { return `<thead><tr>${Object.entries(COLS).map(([k, v]) => `<t
 
 function row(it) {
   const holds = holdsOf(it);
-  const holdsCell = it.type === 'lesson' ? `<span class="dim">${esc(it.task_type || '-')} / ${esc(it.project || '-')}</span>` : holds.length ? holds.map(idLink).join(' ') : (it.session_id && it.status !== 'done' ? `<span class="dim">${esc(it.session_id)}</span>` : '<span class="dim">—</span>');
+  const holdsCell = it.type === 'lesson' ? `<span class="dim">${esc(it.task_type || '-')} / ${esc(it.project || '-')}</span>` : holds.length ? holds.map(idLink).join(' ') : (it.session_id && !isClosed(it) ? `<span class="dim">${esc(it.session_id)}</span>` : '<span class="dim">—</span>');
   const acts = actButtons(it);
   const cls = [isChanged(it) ? 'chg' : '', ui.sel === it.id ? 'sel' : ''].filter(Boolean).join(' ');
   return `<tr data-id="${esc(it.id)}" class="${cls}">
@@ -121,7 +133,7 @@ function row(it) {
     <td class="id"><a href="#/item/${esc(it.id)}">${esc(it.id)}</a></td>
     <td class="what"><span class="t">${esc(it.title)}</span><span class="s">${esc(it.summary || '')}</span></td>
     <td class="holds">${holdsCell}</td>
-    <td class="st">${isChanged(it) ? '<span class="chip chg">CHANGED</span>' : ''}${it.type === 'task' ? taskChips(it) : statusChip(it)}</td>
+    <td class="st">${workerBadge(it)}${isChanged(it) ? '<span class="chip chg">CHANGED</span>' : ''}${it.type === 'task' ? taskChips(it) : statusChip(it)}</td>
     <td class="act">${acts}</td></tr>`;
 }
 
@@ -161,12 +173,12 @@ function viewBoard() {
 
 function viewTasks() {
   const tasks = ui.state.tasks;
-  const order = { in_progress: 0, blocked: 1, todo: 2, done: 3 };
+  const order = { in_progress: 0, blocked: 1, todo: 2, done: 3, archived: 4 };
   const byCad = ui.cadenceFilter === 'all' ? tasks : tasks.filter((t) => cadenceOf(t) === ui.cadenceFilter);
   const shown = (ui.taskFilter === 'all' ? byCad : byCad.filter((t) => t.status === ui.taskFilter)).slice().sort((a, b) => order[a.status] - order[b.status] || byWait(a, b));
   const n = (s) => byCad.filter((t) => t.status === s).length;
   const nc = (c) => tasks.filter((t) => cadenceOf(t) === c).length;
-  return `<div class="tools">${seg('tf', [['all', 'All', byCad.length], ['todo', 'Ready', n('todo')], ['in_progress', 'Running', n('in_progress')], ['blocked', 'Blocked', n('blocked')], ['done', 'Done', n('done')]], ui.taskFilter)}${seg('cf', [['all', 'All cadences', tasks.length], ['one-time', 'One-time', nc('one-time')], ['daily', 'Daily', nc('daily')]], ui.cadenceFilter)}${ackButton()}</div>
+  return `<div class="tools">${seg('tf', [['all', 'All', byCad.length], ['todo', 'Ready', n('todo')], ['in_progress', 'Running', n('in_progress')], ['blocked', 'Blocked', n('blocked')], ['done', 'Done', n('done')], ['archived', 'Archived', n('archived')]], ui.taskFilter)}${seg('cf', [['all', 'All cadences', tasks.length], ['one-time', 'One-time', nc('one-time')], ['daily', 'Daily', nc('daily')]], ui.cadenceFilter)}${ackButton()}</div>
     ${table(shown, tasks.length ? 'No tasks match these filters.' : 'No tasks yet.', tasks.length ? 'Pick another status or cadence above.' : 'Use New task to create the first one. Agents only work on tasks a human created.')}`;
 }
 
@@ -260,6 +272,7 @@ function stripLead(body, it) {
 }
 
 function fallbackNextStep(it, g) {
+  if (it.status === 'archived') return { kind: 'archived', label: 'Archived', command: null, prompt: null, copyable: false, cue: 'Archived by a human. Nothing to run.' };
   if (g.blocked) return { kind: 'blocked', label: 'Blocked', command: null, prompt: null, copyable: false, cue: 'Waiting on human approval of a pending decision.' };
   if (g.done) return { kind: 'done', label: 'Done', command: null, prompt: null, copyable: false, cue: 'Already done. Nothing to run.' };
   if (g.cadence === 'daily') {
@@ -278,7 +291,7 @@ function goalCard(it) {
   const heading = cmdTag ? `Next Step · <code>${esc(cmdTag)}</code>` : `Next Step · ${esc(ns.label || 'Status')}`;
   const chipHtml = ns.kind === 'plan' ? '<span class="chip">AWAITING PLAN</span>'
     : ns.kind === 'daily' ? '<span class="chip">DUE TODAY</span>' : '';
-  const clsMap = { plan: 'awaiting', goal: 'ready', daily: 'daily', blocked: 'blocked', done: 'done', completed_today: 'daily completed_today' };
+  const clsMap = { plan: 'awaiting', goal: 'ready', daily: 'daily', blocked: 'blocked', done: 'done', archived: 'done', completed_today: 'daily completed_today' };
   const cls = clsMap[ns.kind] || (g.blocked ? 'blocked' : g.done ? 'done' : 'ready');
   const aria = g.cadence === 'daily' ? 'Daily task next step' : 'Next step';
 
@@ -319,6 +332,18 @@ async function copyText(text) {
   try { ok = document.execCommand('copy'); } catch { ok = false; }
   ta.remove();
   return ok;
+}
+
+// Human-only close for a task that will not be finished. The reason is required and kept in the task.
+function archiveForm(it) {
+  if (it.type !== 'task' || isClosed(it)) return '';
+  return `<details class="archive"><summary>Archive this task</summary>
+    <form class="form" id="archive-form" data-id="${esc(it.id)}" autocomplete="off">
+      <p class="dim">Closes the task for good, as failed or abandoned. Its files stay, and it does not count as completed. This cannot be undone.</p>
+      <label>Reason <input name="reason" required maxlength="500" placeholder="Failed or abandoned, and why"></label>
+      <p class="form-error" id="archive-error" hidden></p>
+      <div class="row-acts"><button type="submit">Archive ${esc(it.id)}</button></div>
+    </form></details>`;
 }
 
 const EMPTY_PASS = '<div class="empty-pass"><strong>Select a row to read it.</strong>Rows that agents changed since you last looked stay lit until you open them or acknowledge them.</div>';
@@ -385,17 +410,20 @@ async function renderPass() {
         ${it.type === 'lesson' ? '' : `<div><small>Depends on</small><span class="m">${refs('depends_on')}</span></div>`}
         <div><small>Links</small><span class="m">${refs('links')}</span></div>
         <div><small>Referenced by</small><span class="m">${backlinks.length ? backlinks.map(idLink).join(' ') : '<span class="dim">none</span>'}</span></div>
+        ${it.type === 'task' && it.worker_model ? `<div><small>Worker</small><span class="m">${workerBadge(it)} ${esc(it.worker_model)}${it.worker_effort ? ` · ${esc(it.worker_effort)}` : ''}</span></div>` : ''}
         <div><small>Session</small><span class="m">${it.session_id ? esc(it.session_id) : '<span class="dim">none</span>'}</span></div>
         <div><small>Created</small><span class="m">${esc(stamp(it.created_at))}</span></div>
         <div><small>Updated</small><span class="m">${esc(stamp(it.updated_at))}</span></div>
         ${it.completed_at ? `<div class="wide"><small>Completed</small><span class="m">${esc(stamp(it.completed_at))}</span></div>` : ''}
+        ${it.archived_at ? `<div class="wide"><small>Archived</small><span class="m">${esc(stamp(it.archived_at))} · ${esc(it.archived_reason || '')}</span></div>` : ''}
         <div class="wide"><small>File</small><span class="m">${esc(it.file)}</span></div>
       </div>
       ${acts}
       ${goalCard(it)}
       ${(it.tags || []).length ? `<div class="tags">${it.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
       <article class="md">${renderMarkdown(stripLead(it.body, it), it.type === 'task' ? { assetBase: `/api/tasks/${it.id}/files/` } : {})}</article>
-      ${runsHtml}`;
+      ${runsHtml}
+      ${archiveForm(it)}`;
   } catch (e) {
     if (token === passToken) { passKey = ''; el.innerHTML = `<div class="empty-pass"><strong>Could not open ${esc(ui.sel)}.</strong>${esc(e.message)}</div>`; }
   }
@@ -468,6 +496,23 @@ document.addEventListener('change', (ev) => {
 });
 
 document.addEventListener('submit', async (ev) => {
+  if (ev.target.id === 'archive-form') {
+    ev.preventDefault();
+    const { id } = ev.target.dataset;
+    const btn = ev.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      await api(`/api/tasks/${id}/archive`, { method: 'POST', body: JSON.stringify({ reason: ev.target.elements.reason.value }) });
+      toast(`${id} archived`);
+      passKey = '';
+      await refresh({ ackIds: [id] });
+    } catch (e) {
+      btn.disabled = false;
+      const err = $('#archive-error');
+      if (err) { err.textContent = e.message; err.hidden = false; } else toast(e.message, 'err');
+    }
+    return;
+  }
   if (ev.target.id !== 'new-form') return;
   ev.preventDefault();
   const body = Object.fromEntries(new FormData(ev.target).entries());

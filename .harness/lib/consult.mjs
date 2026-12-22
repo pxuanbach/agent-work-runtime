@@ -159,7 +159,7 @@ export function consult({ session = '', task: taskId = '', decisions = [], none 
     task = state.byId.get(taskId);
     if (!task) throw notFound(`no item with id ${taskId}`);
     if (task.type !== 'task') throw usage(`${taskId} is a ${task.type}; --task needs a task`);
-    if (task.status === 'done') throw gate(`${taskId} is already done; nothing to declare.\nRelated decisions: ${labels(state, attachedOf(task, state).map((d) => d.id)) || 'none'}.\nFix: declare for a task that is todo, blocked or in_progress (\`boot\` lists them), or omit --task for a session-level declaration`);
+    if (task.status === 'done' || task.status === 'archived') throw gate(`${taskId} is already ${task.status}; nothing to declare.\nRelated decisions: ${labels(state, attachedOf(task, state).map((d) => d.id)) || 'none'}.\nFix: declare for a task that is todo, blocked or in_progress (\`boot\` lists them), or omit --task for a session-level declaration`);
     if (task.status === 'in_progress' && task.session_id && task.session_id !== session) {
       throw gate(`${taskId} is held by session "${task.session_id}", so session "${session}" cannot declare for it.\nRelated decisions: ${labels(state, attachedOf(task, state).map((d) => d.id)) || 'none'}.\nFix: run consult from session "${task.session_id}", or pick a task that is not held by another session`);
     }

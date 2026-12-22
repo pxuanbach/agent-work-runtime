@@ -47,8 +47,16 @@ export function validate(root = rootDir(), state = loadAll(root)) {
       if (k in it && (typeof it[k] !== 'string' || !LABEL_RE.test(it[k]))) err(file, `field "${k}" must be a lowercase slug (letters, digits, ".", "_", "-"; max 48 chars)`);
     }
     if (expectType === 'lesson' && 'promoted_to' in it && !Array.isArray(it.promoted_to)) err(file, 'field "promoted_to" must be a list');
-    for (const k of ['created_at', 'updated_at', 'claimed_at', 'completed_at', 'last_run_at']) {
+    for (const k of ['created_at', 'updated_at', 'claimed_at', 'completed_at', 'last_run_at', 'archived_at']) {
       if (it[k] && Number.isNaN(Date.parse(it[k]))) err(file, `field "${k}" is not an ISO-8601 timestamp`);
+    }
+    for (const k of ['worker_model', 'worker_effort']) {
+      if (k in it && expectType !== 'task') err(file, `${expectType}s cannot define "${k}"`);
+      if (k in it && (typeof it[k] !== 'string' || !it[k].trim() || /\s/.test(k === 'worker_effort' ? it[k] : ''))) err(file, `field "${k}" must be a non-empty string${k === 'worker_effort' ? ' without spaces' : ''}`);
+    }
+    for (const k of ['archived_at', 'archived_reason']) {
+      if (k in it && expectType !== 'task') err(file, `${expectType}s cannot define "${k}"`);
+      if (expectType === 'task' && it.status === 'archived' && (typeof it[k] !== 'string' || !it[k].trim())) err(file, `archived task must record ${k}`);
     }
     if (expectType === 'task' && it.status === 'in_progress' && !it.session_id) err(file, 'in_progress task must record session_id');
     if (expectType === 'task') {

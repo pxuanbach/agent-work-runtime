@@ -19,8 +19,9 @@ Open <http://localhost:4317/>. Use `--port N` or the `HARNESS_PORT` variable to 
 
 The web UI can:
 - create a new `one-time` or `daily` task using the three-section prompt (`## Context`, `## Task`, `## Expected Output`)
-- filter tasks by status (`todo` / `in_progress` / `blocked` / `done`) and cadence (`one-time` / `daily`), with `DAILY` and `DUE TODAY` / `DONE TODAY` chips
+- filter tasks by status (`todo` / `in_progress` / `blocked` / `done` / `archived`) and cadence (`one-time` / `daily`), with `DAILY` and `DUE TODAY` / `DONE TODAY` chips
 - show a **Waiting for Approval** list with **Approve** / **Deprecate** buttons, plus approved and deprecated lists
+- archive a task that will not be finished (failed or abandoned), with a required reason; this is final, and the task does not count as completed
 - show a **Lessons** tab where a human approves a proposed lesson, marks one outdated, or promotes an approved lesson to a decision in `review`, filtered by task type and project; lessons are always tagged `ADVISORY`
 - show any item as rendered Markdown, with clickable `T-`/`D-`/`L-` links, backlinks, and recent daily run logs
 - gate **Handoff · `/goal`** on `one-time` tasks (`Awaiting plan` until `## Plan` is recorded; copy-ready `/goal` once planned, or blocked cue if decisions await approval) and show daily status (`Due today` / `Completed today` / `Blocked`) on `daily` tasks
@@ -46,12 +47,13 @@ node .harness/bin/harness.mjs <command> [options] [--json]
 | `propose-lesson --task <T-ID> --title T --summary S [--body B \| --body-file F] [--task-type X] [--project Y]` | New advisory `review` lesson distilled from a task that is `in_progress` or `done`; it does not block the task and has no effect until a human approves it |
 | `lessons [--task T-ID \| --task-type X --project Y] [--limit N]` | Approved lessons relevant to a task or labels, best match first (advisory) |
 | `use-lessons <T-ID> (--lessons L-1,L-2 \| --none) --session S` | Declare which approved lessons you read and apply; recorded as a `lessons.consulted` event, never a gate |
-| `append <T-ID> --evidence-file F \| --unplanned-file F` | Append `## Unplanned Work` / `## Evidence` (or dated `runs/YYYY-MM-DD.md` for `daily` tasks) |
-| `complete <T-ID> [--session S]` | `one-time`: `in_progress` -> `done` (needs `## Plan` + `## Evidence`); `daily`: updates `last_run_at`, clears lock, returns to `todo` |
+| `append <T-ID> --evidence-file F [--worker "<model> <effort>"] \| --unplanned-file F` | Append `## Unplanned Work` / `## Evidence` (or dated `runs/YYYY-MM-DD.md` for `daily` tasks). `--worker` writes a `Worker: <model name> <effort>` line at the top of the evidence; `append` warns when it is missing |
+| `complete <T-ID> [--worker "<model> <effort>"] [--session S]` | Records `worker_model` / `worker_effort` in the task frontmatter (from `--worker`, else the evidence `Worker:` line; warns if neither). `one-time`: `in_progress` -> `done` (needs `## Plan` + `## Evidence`); `daily`: updates `last_run_at`, clears lock, returns to `todo` |
 | `validate` | Check OKF fields, enums, section ordering, IDs, and cross-links |
 | `reindex` | Rebuild `.harness/wiki/index.md` and `log.md`, and add missing events |
 | `metrics` | Completion counts, daily run counts, and decision counts |
 | `approve` / `deprecate` | Always refused (exit 3), for decisions and lessons. Human-only actions in the web UI |
+| `archive` | Always refused (exit 3). A human archives a task in the web UI |
 
 The session name can also come from the `HARNESS_SESSION` environment variable. Pass `-` to any `--*-file` flag (`--body-file`, `--plan-file`, `--evidence-file`, `--unplanned-file`) to read UTF-8 text from `stdin`.
 
@@ -79,7 +81,7 @@ node .harness/bin/harness.mjs goal T-0001
 node .harness/bin/harness.mjs plan T-0001 --plan "1. Format daily counts as CSV. 2. Add unit test."
 node .harness/bin/harness.mjs goal T-0001
 node .harness/bin/harness.mjs claim T-0001 --session demo
-node .harness/bin/harness.mjs propose-decision --task T-0001 --title "CSV columns" --summary "Which columns should the CSV contain?" --session demo
+node .harness/bin/harness.mjs propose-decision --task T-0001 --title "CSV report format" --summary "Every CSV report is UTF-8, comma-separated, and starts with a header row." --session demo
 node .harness/bin/harness.mjs complete T-0001 --session demo
 ```
 
@@ -99,7 +101,7 @@ Both `validate` and `complete` exit 0.
 AGENTS.md, PROTOCOL.md, README.md   neutral agent boot instructions and docs
 .agents/skills/                     shared agent skills (awr-humanizer, awr-task, awr-plan, awr-daily, awr-work, harness-warden)
 .claude -> .agents                  symlink so agents share one skills folder
-tasks/<T-ID>/index.md               one directory per task (OKF), plus assets/ and runs/YYYY-MM-DD.md
+tasks/<T-ID>/index.md               one directory per task (OKF), plus assets/, references/ and runs/YYYY-MM-DD.md
 decisions/                          decision files (OKF, binding)
 lessons/                            lesson files (OKF, advisory, human-approved)
 .harness/

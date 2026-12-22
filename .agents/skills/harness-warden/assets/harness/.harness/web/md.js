@@ -78,9 +78,27 @@ export function renderMarkdown(src, opts = {}) {
   const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
   const inl = (t) => inline(t, opts);
   const html = [];
-  let para = [], list = null, inCode = false, code = [];
+  let para = [], lists = [], inCode = false, code = [];
   const flushPara = () => { if (para.length) { html.push(`<p>${inl(para.join(' '))}</p>`); para = []; } };
-  const flushList = () => { if (list) { html.push(`<${list.tag}>${list.items.join('')}</${list.tag}>`); list = null; } };
+  const renderList = (frame) => {
+    const attr = frame.tag === 'ol' && frame.start !== 1 ? ` start="${frame.start}"` : '';
+    const body = frame.items.map((it) => `${it.open}${it.content}${it.children.join('')}</li>`).join('');
+    return `<${frame.tag}${attr}>${body}</${frame.tag}>`;
+  };
+  const closeTopList = () => {
+    const top = lists.pop();
+    const rendered = renderList(top);
+    const parent = lists[lists.length - 1];
+    if (parent && parent.items.length) parent.items[parent.items.length - 1].children.push(rendered);
+    else html.push(rendered);
+  };
+  const flushList = () => { while (lists.length) closeTopList(); };
+  const pushList = (indent, tag, open, content, start = 1) => {
+    while (lists.length && indent < lists[lists.length - 1].indent) closeTopList();
+    if (lists.length && indent === lists[lists.length - 1].indent && lists[lists.length - 1].tag !== tag) closeTopList();
+    if (!lists.length || indent > lists[lists.length - 1].indent) lists.push({ tag, indent, start, items: [] });
+    lists[lists.length - 1].items.push({ open, content, children: [] });
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -110,13 +128,14 @@ export function renderMarkdown(src, opts = {}) {
       }
     }
     if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flushPara(); flushList(); const n = Math.min(m[1].length + 1, 6); html.push(`<h${n}>${inl(m[2])}</h${n}>`); continue; }
-    if ((m = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/))) {
-      flushPara(); if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; }
-      const done = m[1].toLowerCase() === 'x';
-      list.items.push(`<li class="check${done ? ' done' : ''}"><span class="box" aria-hidden="true">${done ? '✓' : ''}</span><span class="check-text">${inl(m[2])}</span></li>`); continue;
+    if ((m = line.match(/^(\s*)[-*]\s+\[( |x|X)\]\s+(.*)$/))) {
+      flushPara();
+      const done = m[2].toLowerCase() === 'x';
+      pushList(m[1].length, 'ul', `<li class="check${done ? ' done' : ''}">`, `<span class="box" aria-hidden="true">${done ? '✓' : ''}</span><span class="check-text">${inl(m[3])}</span>`);
+      continue;
     }
-    if ((m = line.match(/^\s*[-*]\s+(.*)$/))) { flushPara(); if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; } list.items.push(`<li>${inl(m[1])}</li>`); continue; }
-    if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { flushPara(); if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; } list.items.push(`<li>${inl(m[1])}</li>`); continue; }
+    if ((m = line.match(/^(\s*)[-*]\s+(.*)$/))) { flushPara(); pushList(m[1].length, 'ul', '<li>', inl(m[2])); continue; }
+    if ((m = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/))) { flushPara(); pushList(m[1].length, 'ol', '<li>', inl(m[3]), Number(m[2])); continue; }
     if ((m = line.match(/^>\s?(.*)$/))) { flushPara(); flushList(); html.push(`<blockquote>${inl(m[1])}</blockquote>`); continue; }
     if (/^(-{3,}|\*{3,})$/.test(line.trim())) { flushPara(); flushList(); html.push('<hr>'); continue; }
     if (!line.trim()) { flushPara(); flushList(); continue; }

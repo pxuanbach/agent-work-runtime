@@ -4,7 +4,8 @@
 export const KEY_ORDER = [
   'id', 'type', 'cadence', 'title', 'status', 'summary', 'created_at', 'updated_at',
   'tags', 'links', 'depends_on', 'task_type', 'project', 'source_task', 'promoted_to',
-  'claimed_by', 'session_id', 'claimed_at', 'spec_sha256', 'completed_at', 'last_run_at',
+  'claimed_by', 'session_id', 'claimed_at', 'spec_sha256', 'completed_at', 'last_run_at', 'archived_at', 'archived_reason',
+  'worker_model', 'worker_effort',
 ];
 export const LIST_KEYS = new Set(['tags', 'links', 'depends_on', 'promoted_to']);
 

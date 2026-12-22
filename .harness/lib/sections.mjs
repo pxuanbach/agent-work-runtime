@@ -106,6 +106,33 @@ export function resolveInside(dir, src) {
 
 const PLACEHOLDER = /^(tbd|todo|n\/a|none|-|_[^_]*_|\.\.\.)$/i;
 
+// "Worker: <model name> <effort>" line recorded at the top of evidence (not proof by itself).
+export const WORKER_LINE = /^\s*(?:[-*]\s+)?\**worker\**\s*:/i;
+export function hasWorkerLine(text) {
+  return norm(text).split('\n').some((l) => WORKER_LINE.test(l));
+}
+// Split "<model name> <effort>" into { model, effort } (effort = last word).
+export function splitWorker(value) {
+  const parts = String(value ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  return { model: parts.slice(0, -1).join(' '), effort: parts[parts.length - 1] };
+}
+// The last "Worker: ..." line inside a text, or null.
+export function findWorker(text) {
+  let found = null;
+  for (const l of norm(text ?? '').split('\n')) {
+    if (WORKER_LINE.test(l)) found = splitWorker(l.replace(WORKER_LINE, '').replace(/\*+/g, ''));
+  }
+  return found;
+}
+export function workerValue(raw) {
+  const v = String(raw ?? '').trim();
+  if (!v) return { ok: false, reason: '--worker is empty' };
+  if (/[\r\n]/.test(v)) return { ok: false, reason: '--worker must be one line' };
+  if (v.split(/\s+/).length < 2) return { ok: false, reason: '--worker must be "<model name> <effort>", e.g. --worker "sonnet-5.5 medium"' };
+  return { ok: true, value: v };
+}
+
 function substantiveCheck(text, { dir = null, minChars = 20, label = '"## Evidence"' } = {}) {
   if (dir) {
     const refs = imageRefs(text).filter((r) => !isExternal(r));
@@ -118,7 +145,7 @@ function substantiveCheck(text, { dir = null, minChars = 20, label = '"## Eviden
     if (refs.length) return { ok: true };
   }
   const kept = norm(text).replace(/<!--[\s\S]*?-->/g, '').split('\n')
-    .map((l) => l.trim()).filter((l) => l && !/^#{1,6}\s/.test(l) && !PLACEHOLDER.test(l.replace(/^[-*]\s+/, '')));
+    .map((l) => l.trim()).filter((l) => l && !WORKER_LINE.test(l) && !/^#{1,6}\s/.test(l) && !PLACEHOLDER.test(l.replace(/^[-*]\s+/, '')));
   const chars = kept.join('').replace(/\s+/g, '').length;
   if (chars < minChars) return { ok: false, reason: `${label} is empty or has no substantive content` };
   return { ok: true };

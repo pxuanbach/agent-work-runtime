@@ -97,6 +97,7 @@ export function reconcileEvents(root = rootDir(), state = loadAll(root)) {
     if (!t.id) continue;
     need('task.created', t, t.created_at);
     if (t.status === 'done') need('task.completed', t, t.completed_at);
+    if (t.status === 'archived') need('task.archived', t, t.archived_at);
     if (taskCadence(t) === 'daily' && t.last_run_at) {
       const day = localYmd(t.last_run_at);
       if (day && !haveDaily.has(`${t.id}|${day}`)) {

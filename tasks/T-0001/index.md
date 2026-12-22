@@ -15,6 +15,8 @@ session_id: crux-alpha
 claimed_at: 2026-12-20T01:07:22+07:00
 spec_sha256: fbf51304110b555d2bc7ced800c6ea32be68eb71aaecdcb7b7ba0abdde4e0265
 completed_at: 2026-12-20T01:28:32+07:00
+worker_model: crux-alpha
+worker_effort: medium
 ---
 
 # Research the google-research/harness2 architecture and compare it with AWR
@@ -59,6 +61,8 @@ Declared by session `crux-alpha` at 2026-12-20T01:04:29+07:00.
 - D-0003 Write harness records and outputs in English
 
 ## Evidence
+
+Worker: crux-alpha medium
 
 **Evidence for T-0001 — google-research/harness2 architecture research and AWR comparison.** Session `crux-alpha`, date 2026-12-20. Decision D-0003 (write harness records and outputs in English) was declared with `consult --session crux-alpha --task T-0001 --decisions D-0003` and followed; this evidence and the report are in English, with technical terms, paths, and symbols kept verbatim.
 

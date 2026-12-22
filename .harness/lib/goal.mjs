@@ -93,6 +93,16 @@ export function buildGoal(task, state) {
   const done = task.status === 'done';
   const cadence = taskCadence(task);
 
+  // Archived is final, whatever its decisions say: never a runnable handoff.
+  if (task.status === 'archived') {
+    const cue = `Archived by a human: ${task.archived_reason || 'no reason recorded'}. Nothing to run.`;
+    return {
+      cadence, awaiting_plan: false, blocked: false, done: false, archived: true, pending: [], approved, completion_waiting_on: [],
+      prompt: `Task ${task.id}: ${task.title}\n\nSTATUS: ARCHIVED. ${cue} Do not start or resume it; stop and report.`,
+      next_step: { kind: 'archived', title: 'Next Step · Archived', label: 'Archived', command: null, prompt: null, copyable: false, cue },
+    };
+  }
+
   if (cadence === 'daily') {
     const completedToday = isDailyCompletedToday(task, localYmd());
     const dailyStatus = blocked ? 'blocked' : completedToday ? 'completed_today' : 'due_today';

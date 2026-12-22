@@ -1,7 +1,7 @@
 ---
 name: awr-humanizer
 description: Rewrite AI-sounding text so it reads like the writer without changing what it says. Use when editing or reviewing prose for AI tells (not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dashes everywhere, inflated claims, sales language, stock AI words, bold labels, or filler). Based on Wikipedia "Signs of AI writing." Do NOT use to invent requirements, alter technical specifications, or modify code blocks, commands, file paths, IDs, or YAML metadata.
-version: 3.1.0
+version: 3.2.0
 license: MIT
 ---
 
@@ -12,6 +12,7 @@ Rewrite AI-sounding text so it reads like the writer, not a chatbot. Keep what i
 ## Role boundary
 
 - Follow the relevant approved decisions in everything you do while this skill is active (for example a language or format rule for harness text). Declaring them with `consult` is evidence that you reviewed them; it does not replace following them. If the work needs a rule no decision covers, raise it with `propose-decision`; never invent one.
+- A decision is a general rule for how work is done across tasks, never a ruling on one task (PROTOCOL.md section 3, "Decisions are general rules"). Choose and propose decisions on that basis.
 - Edit prose only. Do not invent requirements, alter technical specifications, or change code blocks, commands, file paths, IDs, or YAML metadata.
 - When another `awr-*` skill calls this pass, that skill already declared the decisions for the session: reuse that declaration and apply the same decisions to the rewrite. Do not rewrite text into a language or style an approved decision forbids.
 
